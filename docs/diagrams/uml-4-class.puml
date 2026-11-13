@@ -1,0 +1,162 @@
+@startuml uml-4-class
+title UML - Diagramme de classes du domaine (et services propriétaires)
+skinparam classAttributeIconSize 0
+hide empty methods
+
+package "Harvest" #EEF5E6 {
+  class Harvest {
+    harvest_id : str
+    farmer : str
+    region : str
+    orchard : str
+    variety : str
+    olive_kg : float
+    harvest_date : date
+  }
+}
+package "Mill" #FFF7E0 {
+  class Pressing {
+    pressing_id : str
+    harvest_id : str
+    mill_name : str
+    oil_liters : float
+    extraction_method : str
+    status : OK | SUSPECT
+  }
+}
+package "Lab" #E8F0FB {
+  class Analysis {
+    pressing_id : str
+    lab_name : str
+    acidity : float
+    peroxide : float
+    grade : Grade
+  }
+  enum Grade {
+    EXTRA_VIERGE
+    VIERGE
+    LAMPANTE
+  }
+}
+package "Batch" #F3E8FB {
+  class Batch {
+    batch_id : str
+    pressing_id : str
+    bottler : str
+    bottles : int
+    bottle_volume_l : float
+    total_liters : float
+    status : BatchStatus
+    qr_url : str
+    +qr_png() : bytes
+    +ship(Shipment)
+  }
+  class Shipment {
+    exporter : str
+    destination : str
+    transport : str
+    shipped_at : datetime
+  }
+  enum BatchStatus {
+    BOTTLED
+    SHIPPED
+    BLOCKED
+  }
+}
+package "Fraud" #FBE8E8 {
+  class FraudAlert {
+    alert_id : str
+    rule : Rule
+    reason : str
+    severity : str
+    pressing_id : str
+    detected_at : datetime
+  }
+  enum Rule {
+    RENDEMENT_IMPOSSIBLE
+    ORIGINE_INCONNUE
+    SUR_EMBOUTEILLAGE
+  }
+  class FraudDetector {
+    max_yield : float = 0.25
+    bottling_tolerance : float = 1.02
+    +on_oil_pressed(evt)
+    +on_batch_bottled(evt)
+    -raise_alert(rule, reason)
+  }
+}
+package "Shop (PostgreSQL)" #E6F4F1 {
+  class Product <<table products>> {
+    id : serial
+    sku : str <<unique>>
+    batch_id : str <<unique>>
+    pressing_id : str
+    name : str
+    variety : str
+    region : str
+    grade : Grade
+    volume_l : numeric
+    price : numeric
+    stock : int
+    status : ProductStatus
+    blocked_reason : str
+  }
+  class Order <<table orders>> {
+    id : serial
+    number : str <<unique>>
+    customer_name : str
+    email : str
+    city : str
+    shipping : numeric
+    total : numeric
+    status : str
+    created_at : timestamptz
+    +place(items) : transaction ACID
+  }
+  class OrderItem <<table order_items>> {
+    quantity : int
+    unit_price : numeric
+  }
+  enum ProductStatus {
+    EN_VENTE
+    RETIRE
+    EXPORTE
+  }
+}
+package "Événements (Pub/Sub)" #F0F0F0 {
+  abstract class DomainEvent {
+    event_id : str
+    event_type : str
+    occurred_at : datetime
+  }
+  class HarvestRecorded
+  class OilPressed
+  class QualityCertified
+  class BatchBottled
+  class ShipmentSent
+  class FraudSuspected
+  class OrderPlaced
+}
+
+Harvest "1" <-- "0..*" Pressing : provient de
+Pressing "1" <-- "0..1" Analysis : certifie
+Pressing "1" <-- "0..*" Batch : embouteille
+Batch "1" *-- "0..1" Shipment
+Analysis --> Grade
+Batch --> BatchStatus
+FraudAlert --> Rule
+FraudDetector ..> FraudAlert : crée
+FraudAlert ..> Pressing : concerne
+
+DomainEvent <|-- HarvestRecorded
+DomainEvent <|-- OilPressed
+DomainEvent <|-- QualityCertified
+DomainEvent <|-- BatchBottled
+DomainEvent <|-- ShipmentSent
+DomainEvent <|-- FraudSuspected
+DomainEvent <|-- OrderPlaced
+Order "1" *-- "1..*" OrderItem
+OrderItem "0..*" --> "1" Product
+Product --> ProductStatus
+Product ..> Batch : batch_id (1 lot = 1 produit)
+@enduml

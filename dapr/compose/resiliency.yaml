@@ -1,0 +1,32 @@
+# Politique de résilience Dapr : retries et circuit breaker sur les appels entre services
+apiVersion: dapr.io/v1alpha1
+kind: Resiliency
+metadata:
+  name: olivechain-resiliency
+spec:
+  policies:
+    retries:
+      retryInvocation:
+        policy: exponential
+        maxInterval: 5s
+        maxRetries: 3
+      retryPubsub:
+        policy: constant
+        duration: 5s
+        maxRetries: -1      # on réessaie indéfiniment : aucun événement perdu
+    circuitBreakers:
+      serviceCB:
+        maxRequests: 1
+        timeout: 30s
+        trip: consecutiveFailures >= 5
+  targets:
+    apps:
+      harvest: {retry: retryInvocation, circuitBreaker: serviceCB}
+      mill: {retry: retryInvocation, circuitBreaker: serviceCB}
+      lab: {retry: retryInvocation, circuitBreaker: serviceCB}
+      batch: {retry: retryInvocation, circuitBreaker: serviceCB}
+      fraud: {retry: retryInvocation, circuitBreaker: serviceCB}
+    components:
+      pubsub:
+        inbound:
+          retry: retryPubsub

@@ -1,0 +1,34 @@
+@startuml c4-3-components-fraud
+!include <C4/C4_Component>
+title C4 - Niveau 3 : Composants du Pod Fraud
+
+ContainerDb(redis, "Redis", "Streams + State")
+Container(harvestSvc, "Harvest", "FastAPI")
+Container(millSvc, "Mill", "FastAPI")
+Container(batchSvc, "Batch", "FastAPI")
+Container(notif, "Notification", "FastAPI")
+Container(prom, "Prometheus")
+
+Container_Boundary(pod, "Pod fraud") {
+  Component(envoy, "istio-proxy", "Envoy", "mTLS, télémétrie")
+  Component(daprd, "daprd", "Sidecar Dapr", "Abonnements, publication, état, invocation")
+  Component(sub, "Endpoints d'abonnement", "FastAPI /dapr/subscribe, /events/{topic}", "Reçoit les CloudEvents")
+  Component(rules, "Moteur de règles", "Python", "R1 rendement, R2 origine, R3 sur-embouteillage")
+  Component(alerts, "Gestion des alertes", "Python", "Idempotence, publication FraudSuspected")
+  Component(api, "API de consultation", "FastAPI /alerts, /rules", "Lecture des alertes")
+  Component(metrics, "Métriques", "prometheus_client", "olivechain_fraud_alerts_total")
+}
+
+Rel(redis, daprd, "Événements harvest, oil, quality, batch")
+Rel(daprd, sub, "POST /events/{topic}")
+Rel(sub, rules, "évalue")
+Rel(rules, daprd, "lit / écrit l'état, invoque Harvest/Mill si inconnu")
+Rel(daprd, harvestSvc, "invoke (repli)")
+Rel(daprd, millSvc, "invoke (repli)")
+Rel(rules, alerts, "incohérence détectée")
+Rel(alerts, daprd, "publish fraud")
+Rel(daprd, redis, "FraudSuspected")
+Rel(redis, batchSvc, "FraudSuspected : bloque les lots")
+Rel(redis, notif, "FraudSuspected : alerte ONH")
+Rel(prom, metrics, "scrape /metrics")
+@enduml

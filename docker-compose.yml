@@ -1,0 +1,198 @@
+# OliveChain - lancement local complet :  docker compose up --build
+# Chaque microservice est accompagné de son sidecar Dapr (pattern "sidecar") :
+# le conteneur "<service>-dapr" partage le réseau du service (network_mode: service:<service>),
+# exactement comme dans un Pod Kubernetes.
+
+x-daprd: &daprd
+  image: daprio/daprd:1.14.4
+  volumes:
+    - ./dapr/compose:/components
+  restart: unless-stopped
+
+x-service: &service
+  restart: unless-stopped
+  depends_on:
+    redis:
+      condition: service_healthy
+  environment: &env
+    APP_VERSION: v1
+    TRACE_PUBLIC_URL: ${TRACE_PUBLIC_URL:-http://localhost:8080}
+
+services:
+  redis:
+    image: redis:7-alpine
+    ports: ["6379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      retries: 10
+    volumes: ["redis-data:/data"]
+
+  harvest:
+    <<: *service
+    build: {context: ./services, dockerfile: harvest/Dockerfile}
+    image: olivechain/harvest:1.0
+    ports: ["8001:8000"]
+  harvest-dapr:
+    <<: *daprd
+    command: ["./daprd", "--app-id", "harvest", "--app-port", "8000", "--dapr-http-port", "3500",
+              "--resources-path", "/components", "--config", "/components/config.yaml", "--log-level", "warn"]
+    network_mode: "service:harvest"
+    depends_on:
+      harvest:
+        condition: service_started
+        restart: true     # si "harvest" redémarre, son sidecar redémarre aussi
+
+  mill:
+    <<: *service
+    build: {context: ./services, dockerfile: mill/Dockerfile}
+    image: olivechain/mill:1.0
+    ports: ["8002:8000"]
+  mill-dapr:
+    <<: *daprd
+    command: ["./daprd", "--app-id", "mill", "--app-port", "8000", "--dapr-http-port", "3500",
+              "--resources-path", "/components", "--config", "/components/config.yaml", "--log-level", "warn"]
+    network_mode: "service:mill"
+    depends_on:
+      mill:
+        condition: service_started
+        restart: true     # si "mill" redémarre, son sidecar redémarre aussi
+
+  lab:
+    <<: *service
+    build: {context: ./services, dockerfile: lab/Dockerfile}
+    image: olivechain/lab:1.0
+    ports: ["8003:8000"]
+  lab-dapr:
+    <<: *daprd
+    command: ["./daprd", "--app-id", "lab", "--app-port", "8000", "--dapr-http-port", "3500",
+              "--resources-path", "/components", "--config", "/components/config.yaml", "--log-level", "warn"]
+    network_mode: "service:lab"
+    depends_on:
+      lab:
+        condition: service_started
+        restart: true     # si "lab" redémarre, son sidecar redémarre aussi
+
+  batch:
+    <<: *service
+    build: {context: ./services, dockerfile: batch/Dockerfile}
+    image: olivechain/batch:1.0
+    ports: ["8004:8000"]
+  batch-dapr:
+    <<: *daprd
+    command: ["./daprd", "--app-id", "batch", "--app-port", "8000", "--dapr-http-port", "3500",
+              "--resources-path", "/components", "--config", "/components/config.yaml", "--log-level", "warn"]
+    network_mode: "service:batch"
+    depends_on:
+      batch:
+        condition: service_started
+        restart: true     # si "batch" redémarre, son sidecar redémarre aussi
+
+  fraud:
+    <<: *service
+    build: {context: ./services, dockerfile: fraud/Dockerfile}
+    image: olivechain/fraud:1.0
+    ports: ["8005:8000"]
+  fraud-dapr:
+    <<: *daprd
+    command: ["./daprd", "--app-id", "fraud", "--app-port", "8000", "--dapr-http-port", "3500",
+              "--resources-path", "/components", "--config", "/components/config.yaml", "--log-level", "warn"]
+    network_mode: "service:fraud"
+    depends_on:
+      fraud:
+        condition: service_started
+        restart: true     # si "fraud" redémarre, son sidecar redémarre aussi
+
+  trace:
+    <<: *service
+    build: {context: ./services, dockerfile: trace/Dockerfile}
+    image: olivechain/trace:1.0
+    ports: ["8080:8000"]
+  trace-dapr:
+    <<: *daprd
+    command: ["./daprd", "--app-id", "trace", "--app-port", "8000", "--dapr-http-port", "3500",
+              "--resources-path", "/components", "--config", "/components/config.yaml", "--log-level", "warn"]
+    network_mode: "service:trace"
+    depends_on:
+      trace:
+        condition: service_started
+        restart: true     # si "trace" redémarre, son sidecar redémarre aussi
+
+  notification:
+    <<: *service
+    build: {context: ./services, dockerfile: notification/Dockerfile}
+    image: olivechain/notification:1.0
+    ports: ["8006:8000"]
+  notification-dapr:
+    <<: *daprd
+    command: ["./daprd", "--app-id", "notification", "--app-port", "8000", "--dapr-http-port", "3500",
+              "--resources-path", "/components", "--config", "/components/config.yaml", "--log-level", "warn"]
+    network_mode: "service:notification"
+    depends_on:
+      notification:
+        condition: service_started
+        restart: true     # si "notification" redémarre, son sidecar redémarre aussi
+
+  # ---------- Boutique en ligne (8e microservice) + sa base PostgreSQL ----------
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: shop
+      POSTGRES_USER: olive
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-olive}
+    ports: ["5432:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U olive -d shop"]
+      interval: 3s
+      retries: 20
+    volumes: ["postgres-data:/var/lib/postgresql/data"]
+
+  shop:
+    <<: *service
+    build: {context: ./services, dockerfile: shop/Dockerfile}
+    image: olivechain/shop:1.0
+    ports: ["8090:8000"]
+    environment:
+      <<: *env
+      DATABASE_URL: postgresql://olive:${POSTGRES_PASSWORD:-olive}@postgres:5432/shop
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+  shop-dapr:
+    <<: *daprd
+    command: ["./daprd", "--app-id", "shop", "--app-port", "8000", "--dapr-http-port", "3500",
+              "--resources-path", "/components", "--config", "/components/config.yaml", "--log-level", "warn"]
+    network_mode: "service:shop"
+    depends_on:
+      shop:
+        condition: service_started
+        restart: true
+
+  # ---------- Observabilité ----------
+  zipkin:
+    image: openzipkin/zipkin:3
+    ports: ["9411:9411"]
+
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    volumes: ["./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro"]
+    ports: ["9090:9090"]
+
+  grafana:
+    image: grafana/grafana:11.2.0
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_SECURITY_ADMIN_PASSWORD: olivechain
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports: ["3000:3000"]
+    depends_on: [prometheus]
+
+volumes:
+  redis-data:
+  postgres-data:

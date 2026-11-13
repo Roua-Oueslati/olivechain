@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OliveChain · Huiles d'olive tunisiennes traçables</title>
+  <meta name="description" content="Huile d'olive tunisienne extra vierge, de l'olivier à votre table. Chaque bouteille est traçable par QR code.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/boutique/static/style.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><ellipse cx='32' cy='36' rx='16' ry='22' fill='%23556b2f'/><path d='M32 14 C36 4 48 4 52 8' stroke='%23c9a227' stroke-width='4' fill='none'/></svg>">
+</head>
+<body>
+  <div class="topbar">Livraison offerte dès 100 DT · Chaque bouteille est analysée en laboratoire et traçable par QR code</div>
+  <header class="header">
+    <div class="wrap header-in">
+      <a href="#/" class="logo">
+        <svg viewBox="0 0 48 48" width="34" height="34" aria-hidden="true">
+          <path d="M24 44 C24 30 22 18 14 8" stroke="#6b4f2a" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+          <ellipse cx="16" cy="18" rx="5" ry="9" transform="rotate(-35 16 18)" fill="#7a8b3d"/>
+          <ellipse cx="29" cy="24" rx="4.5" ry="8.5" transform="rotate(30 29 24)" fill="#556b2f"/>
+          <ellipse cx="20" cy="31" rx="5.5" ry="7" fill="#2f3d1a"/>
+        </svg>
+        <span>Olive<b>Chain</b></span>
+      </a>
+      <nav class="nav">
+        <a href="#/">Boutique</a>
+        <a href="#/tracabilite">Traçabilité</a>
+        <a href="#/verifier">Vérifier une bouteille</a>
+      </nav>
+      <a href="#/panier" class="cart-btn" aria-label="Panier">
+        <svg viewBox="0 0 24 24" width="22" height="22"><path d="M3 4h2l2.4 11.2a2 2 0 0 0 2 1.6h7.7a2 2 0 0 0 2-1.5L21 8H6.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><circle cx="10" cy="20.5" r="1.4" fill="currentColor"/><circle cx="17" cy="20.5" r="1.4" fill="currentColor"/></svg>
+        <span id="cart-count" class="badge-count">0</span>
+      </a>
+    </div>
+  </header>
+
+  <main id="app" class="app"></main>
+
+  <footer class="footer">
+    <div class="wrap footer-in">
+      <div>
+        <div class="logo light"><span>Olive<b>Chain</b></span></div>
+        <p>Huiles d'olive tunisiennes, de l'arbre à la bouteille. Chaque lot est suivi de la récolte à l'expédition, analysé par un laboratoire et protégé contre la fraude.</p>
+      </div>
+      <div>
+        <h4>La boutique</h4>
+        <a href="#/">Nos huiles</a><a href="#/tracabilite">Notre traçabilité</a><a href="#/verifier">Vérifier une bouteille</a>
+      </div>
+      <div>
+        <h4>Projet</h4>
+        <p>Projet académique ENIT · Services et administration des réseaux. Microservices FastAPI, Dapr, Istio, Kubernetes.</p>
+      </div>
+    </div>
+  </footer>
+  <div id="toast" class="toast"></div>
+  <script src="/boutique/static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,15 @@
+# Configuration non sensible, partagée par les microservices
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: olivechain-config
+  namespace: olivechain
+data:
+  LOG_LEVEL: "INFO"
+  PUBSUB_NAME: "pubsub"
+  STATESTORE_NAME: "statestore"
+  # URL encodée dans les QR codes (adresse de l'Istio Ingress Gateway)
+  TRACE_PUBLIC_URL: "http://localhost:8080"
+  # Règles du service Fraud
+  MAX_YIELD: "0.25"
+  BOTTLING_TOLERANCE: "1.02"

@@ -1,0 +1,8 @@
+# Namespace de l'application. Le label demande à Istio d'injecter
+# automatiquement son proxy Envoy dans chaque Pod (en plus du sidecar Dapr).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: olivechain
+  labels:
+    istio-injection: enabled

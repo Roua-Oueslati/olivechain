@@ -1,0 +1,82 @@
+# PostgreSQL : base de données relationnelle de la boutique (produits, stock, commandes).
+# Persistance polyglotte : Redis (événements + état Dapr) pour la chaîne de traçabilité,
+# PostgreSQL (transactions ACID) pour le commerce en ligne.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: postgres-secret
+  namespace: olivechain
+type: Opaque
+stringData:
+  postgres-password: "olive-shop-2026"   # à changer en production (ou Sealed Secrets / Vault)
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: postgres-data
+  namespace: olivechain
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgres
+  namespace: olivechain
+  labels: {app: postgres}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}      # un seul Pod à la fois sur le volume
+  selector:
+    matchLabels: {app: postgres}
+  template:
+    metadata:
+      labels: {app: postgres, version: v1}
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          imagePullPolicy: IfNotPresent
+          env:
+            - {name: POSTGRES_DB, value: shop}
+            - {name: POSTGRES_USER, value: olive}
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: postgres-secret, key: postgres-password}
+            - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
+          ports:
+            - containerPort: 5432
+              name: tcp-postgres
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {cpu: 500m, memory: 512Mi}
+          readinessProbe:
+            exec: {command: ["pg_isready", "-U", "olive", "-d", "shop"]}
+            periodSeconds: 5
+          livenessProbe:
+            exec: {command: ["pg_isready", "-U", "olive", "-d", "shop"]}
+            initialDelaySeconds: 20
+            periodSeconds: 15
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: postgres-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: olivechain
+  labels: {app: postgres}
+spec:
+  selector: {app: postgres}
+  ports:
+    - name: tcp-postgres     # le préfixe "tcp-" indique à Istio un trafic TCP (pas HTTP)
+      port: 5432
+      targetPort: 5432

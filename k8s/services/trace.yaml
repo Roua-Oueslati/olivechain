@@ -1,0 +1,76 @@
+# Microservice trace : Traçabilité d'une bouteille + pages web
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: trace
+  namespace: olivechain
+  labels: {app: trace, version: v1}
+spec:
+  replicas: 2
+  # Mise à jour progressive sans coupure : un nouveau Pod doit être "Ready"
+  # avant qu'un ancien soit arrêté.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxSurge: 1, maxUnavailable: 0}
+  selector:
+    matchLabels: {app: trace, version: v1}
+  template:
+    metadata:
+      labels: {app: trace, version: v1}
+      annotations:
+        # --- Dapr : injection du sidecar daprd ---
+        dapr.io/enabled: "true"
+        dapr.io/app-id: "trace"
+        dapr.io/app-port: "8000"
+        dapr.io/config: "olivechain-config"
+        dapr.io/enable-metrics: "true"
+        dapr.io/metrics-port: "9090"
+        dapr.io/sidecar-cpu-request: "50m"
+        dapr.io/sidecar-memory-request: "64Mi"
+        # --- Istio : démarrer Envoy AVANT les autres conteneurs (sinon daprd ne joint pas Redis au démarrage) ---
+        proxy.istio.io/config: '{"holdApplicationUntilProxyStarts": true}'
+        # Le canal interne Dapr <-> Dapr (gRPC, port 50002) ne passe pas par Envoy :
+        # sinon Istio casse la Service Invocation (erreur ERR_DIRECT_INVOKE).
+        traffic.sidecar.istio.io/excludeInboundPorts: "50002"
+        traffic.sidecar.istio.io/excludeOutboundPorts: "50002"
+        # --- Prometheus : métriques de l'application FastAPI ---
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8000"
+        prometheus.io/path: "/metrics"
+    spec:
+      containers:
+        - name: trace
+          image: olivechain/trace:1.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8000
+              name: http
+          envFrom:
+            - configMapRef: {name: olivechain-config}
+          env:
+            - name: APP_VERSION
+              value: "v1"
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {cpu: 500m, memory: 256Mi}
+          livenessProbe:
+            httpGet: {path: /health, port: 8000}
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          readinessProbe:
+            httpGet: {path: /ready, port: 8000}
+            initialDelaySeconds: 5
+            periodSeconds: 5
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: trace
+  namespace: olivechain
+  labels: {app: trace}
+spec:
+  selector: {app: trace}
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8000

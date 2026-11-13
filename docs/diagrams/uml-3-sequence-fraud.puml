@@ -1,0 +1,33 @@
+@startuml uml-3-sequence-fraud
+title UML - Séquence : un moulin fraudeur est bloqué
+autonumber
+actor "Moulin fraudeur" as M
+participant Mill
+queue "Redis Streams" as Bus
+participant Fraud
+participant Batch
+participant Notification
+participant Shop
+actor Embouteilleur
+actor "ONH" as A
+
+note over Fraud : a déjà reçu HarvestRecorded : 500 kg
+M -> Mill : POST /pressings (300 L !)
+Mill -> Bus : publish oil / OilPressed (300 L)
+Mill --> M : 201 (le moulin ne vérifie pas lui-même)
+Bus -> Fraud : OilPressed
+Fraud -> Fraud : 300 / 500 = 0.60 L/kg > 0.25
+Fraud -> Bus : publish fraud / FraudSuspected (RENDEMENT_IMPOSSIBLE)
+par diffusion à tous les abonnés
+  Bus -> Batch : FraudSuspected
+  Batch -> Batch : blocked:{pressing_id}, lots -> BLOCKED
+  Bus -> Mill : FraudSuspected
+  Mill -> Mill : pressage -> SUSPECT
+  Bus -> Notification : FraudSuspected
+  Notification -> A : alerte CRITICAL
+  Bus -> Shop : FraudSuspected
+  Shop -> Shop : UPDATE products SET status='RETIRE'
+end
+Embouteilleur -> Batch : POST /batches (pressage suspect)
+Batch --> Embouteilleur : 409 Pressage bloqué pour suspicion de fraude
+@enduml

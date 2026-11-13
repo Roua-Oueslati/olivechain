@@ -1,0 +1,15 @@
+# Configuration Dapr : traces distribuées vers Zipkin (addon Istio) et métriques.
+# Remarque : le mTLS de Dapr est désactivé à l'installation (helm --set global.mtls.enabled=false)
+# car c'est Istio qui chiffre le trafic entre Pods : on évite un double chiffrement.
+apiVersion: dapr.io/v1alpha1
+kind: Configuration
+metadata:
+  name: olivechain-config
+  namespace: olivechain
+spec:
+  tracing:
+    samplingRate: "1"
+    zipkin:
+      endpointAddress: http://zipkin.istio-system.svc.cluster.local:9411/api/v2/spans
+  metric:
+    enabled: true

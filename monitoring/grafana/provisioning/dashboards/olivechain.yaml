@@ -1,0 +1,7 @@
+apiVersion: 1
+providers:
+  - name: olivechain
+    folder: OliveChain
+    type: file
+    options:
+      path: /var/lib/grafana/dashboards

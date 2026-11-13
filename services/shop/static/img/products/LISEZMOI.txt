@@ -1,0 +1,4 @@
+Mettre ici de vraies photos de bouteilles (format JPG), nommées d'après la variété en minuscules :
+  chemlali.jpg, chetoui.jpg, zarrazi.jpg, oueslati.jpg, zalmati.jpg
+Elles remplaceront automatiquement les bouteilles dessinées sur le site.
+Reconstruire ensuite l'image : docker compose build shop

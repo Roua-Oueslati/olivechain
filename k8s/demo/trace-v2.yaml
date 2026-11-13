@@ -1,0 +1,67 @@
+# Nouvelle version du service Trace (v2), déployée À CÔTÉ de la v1.
+# Même image, APP_VERSION=v2 active la nouvelle fonctionnalité (indicateurs de rendement).
+# Puis Istio lui envoie 10 %, 50 % puis 100 % du trafic (fichiers canary-*.yaml).
+# Son app-id Dapr est différent ("trace-v2") : personne n'appelle Trace via Dapr,
+# il reçoit son trafic par Istio, via le Service Kubernetes "trace" (sélecteur app=trace).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: trace-v2
+  namespace: olivechain
+  labels: {app: trace, version: v2}
+spec:
+  replicas: 1
+  # Mise à jour progressive sans coupure : un nouveau Pod doit être "Ready"
+  # avant qu'un ancien soit arrêté.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxSurge: 1, maxUnavailable: 0}
+  selector:
+    matchLabels: {app: trace, version: v2}
+  template:
+    metadata:
+      labels: {app: trace, version: v2}
+      annotations:
+        # --- Dapr : injection du sidecar daprd ---
+        dapr.io/enabled: "true"
+        dapr.io/app-id: "trace-v2"
+        dapr.io/app-port: "8000"
+        dapr.io/config: "olivechain-config"
+        dapr.io/enable-metrics: "true"
+        dapr.io/metrics-port: "9090"
+        dapr.io/sidecar-cpu-request: "50m"
+        dapr.io/sidecar-memory-request: "64Mi"
+        # --- Istio : démarrer Envoy AVANT les autres conteneurs (sinon daprd ne joint pas Redis au démarrage) ---
+        proxy.istio.io/config: '{"holdApplicationUntilProxyStarts": true}'
+        # Le canal interne Dapr <-> Dapr (gRPC, port 50002) ne passe pas par Envoy :
+        # sinon Istio casse la Service Invocation (erreur ERR_DIRECT_INVOKE).
+        traffic.sidecar.istio.io/excludeInboundPorts: "50002"
+        traffic.sidecar.istio.io/excludeOutboundPorts: "50002"
+        # --- Prometheus : métriques de l'application FastAPI ---
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8000"
+        prometheus.io/path: "/metrics"
+    spec:
+      containers:
+        - name: trace
+          image: olivechain/trace:1.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8000
+              name: http
+          envFrom:
+            - configMapRef: {name: olivechain-config}
+          env:
+            - name: APP_VERSION
+              value: "v2"
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {cpu: 500m, memory: 256Mi}
+          livenessProbe:
+            httpGet: {path: /health, port: 8000}
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          readinessProbe:
+            httpGet: {path: /ready, port: 8000}
+            initialDelaySeconds: 5
+            periodSeconds: 5

@@ -1,0 +1,133 @@
+# 🫒 OliveChain
+
+**Traçabilité de l'huile d'olive tunisienne, de l'arbre à la bouteille.**
+Projet du module *Services et administration des réseaux* : déployer et administrer une application cloud native à base de microservices.
+
+Chaque bouteille porte un QR code. En le scannant, le consommateur voit le parcours complet : verger, moulin, analyse du laboratoire, embouteillage, expédition. Un service de détection de fraude surveille les volumes déclarés et **bloque automatiquement** les lots suspects (huile coupée, faux rendement, origine inconnue).
+
+Une **vraie boutique en ligne** (8e microservice, base PostgreSQL) vend les bouteilles : chaque lot embouteillé devient automatiquement un produit, le client commande, le stock baisse, et si une fraude est détectée le produit est **retiré de la vente en direct**.
+
+![Boutique en ligne OliveChain](docs/screenshots/boutique-accueil.png)
+
+| Fiche produit avec QR code | Page consommateur (lot authentique) | Page consommateur (lot bloqué) |
+|---|---|---|
+| ![](docs/screenshots/boutique-produit.png) | ![](docs/screenshots/scan-authentique.png) | ![](docs/screenshots/scan-fraude.png) |
+
+---
+
+## 1. Ce que le projet couvre
+
+| Exigence du cours | Où la trouver |
+|---|---|
+| Architecture microservices | 8 services indépendants dans `services/`, chacun avec ses propres données |
+| Python FastAPI | `services/*/main.py` (documentation Swagger sur `/docs`) |
+| Docker | Un `Dockerfile` par service, image non-root |
+| Docker Compose | `docker-compose.yml` : tout le système en une commande |
+| Dapr Pub/Sub | 7 topics : `harvest`, `oil`, `quality`, `batch`, `shipment`, `fraud`, `order` (Redis Streams) |
+| Dapr Service Invocation | Mill → Harvest, Lab → Mill, Batch → Lab/Mill/Fraud, Trace → tous, Shop → Harvest/Lab/Batch/Trace/Fraud |
+| Base de données relationnelle | PostgreSQL pour la boutique (une base par microservice, transactions ACID, `SELECT ... FOR UPDATE`) |
+| Dapr State Store | Redis, une clé préfixée par service (`dapr/`, `k8s/dapr/`) |
+| Dapr Resiliency | Retries et circuit breaker (`resiliency.yaml`) |
+| Kubernetes | `k8s/` : Namespace, Deployments, Services, ConfigMap, Secret, PVC, HPA, probes |
+| Istio | `k8s/istio/` : Gateway, routage, retries, timeouts, mTLS STRICT, circuit breaker ; canary dans `k8s/demo/` |
+| Observabilité | Prometheus + Grafana (tableau de bord fourni), Zipkin/Jaeger, Kiali |
+| UML | Cas d'utilisation, séquences (normal, fraude, boutique), classes, déploiement : `docs/img/` |
+| C4 | Contexte, Conteneurs, Composants (Fraud) : `docs/img/` |
+
+Les explications d'architecture sont dans [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) et le déroulé de la soutenance dans [docs/SOUTENANCE.md](docs/SOUTENANCE.md).
+
+## 2. Les microservices
+
+| Service | Rôle | Publie | S'abonne à |
+|---|---|---|---|
+| **harvest** | L'agriculteur déclare sa récolte (kg, région, variété) | `HarvestRecorded` | |
+| **mill** | Le moulin déclare le volume d'huile pressé | `OilPressed` | `fraud` |
+| **lab** | Le laboratoire certifie : extra vierge, vierge ou lampante | `QualityCertified` | |
+| **batch** | Lots de bouteilles, QR codes, expédition | `BatchBottled`, `ShipmentSent` | `fraud` |
+| **fraud** | Vérifie la cohérence des volumes, bloque les lots | `FraudSuspected` | `harvest`, `oil`, `quality`, `batch` |
+| **trace** | Reconstruit l'historique d'une bouteille, pages web | | |
+| **notification** | Prévient les acteurs (et l'ONH en cas de fraude) | | tous |
+| **shop** | Boutique en ligne : site web, catalogue, panier, commandes, stock (PostgreSQL) | `OrderPlaced` | `batch`, `fraud`, `shipment` |
+
+**Règles de fraude** (`services/fraud/main.py`) :
+- `RENDEMENT_IMPOSSIBLE` : plus de 0,25 L d'huile par kg d'olives (500 kg donnent environ 100 L).
+- `ORIGINE_INCONNUE` : huile ou lot issu d'une récolte ou d'un pressage jamais déclaré.
+- `SUR_EMBOUTEILLAGE` : plus de litres mis en bouteille que de litres pressés.
+
+## 3. Lancer en local avec Docker Compose
+
+Prérequis : Docker Desktop (ou Docker + Compose v2), Python 3.10+ pour le script de démo.
+
+```bash
+docker compose up -d --build        # 1re fois : 3 à 5 minutes
+python scripts/demo.py normal       # parcours complet d'une bouteille
+python scripts/demo.py fraud        # moulin fraudeur : 500 kg -> 300 L
+python scripts/demo.py overbottle   # embouteilleur qui ajoute de l'huile
+python scripts/demo.py panne fraud    # résilience : arrêter Fraud, puis lancer "fraud"...
+python scripts/demo.py reprise fraud  # ...et redémarrer Fraud : les événements en attente sont traités
+python scripts/demo.py catalogue    # remplit la boutique : Chemlali (Sfax), Chetoui (Béja), Zarrazi (Gabès), Oueslati (Kairouan)
+python scripts/demo.py acheter      # une commande en ligne : le stock baisse dans PostgreSQL
+python scripts/demo.py retrait      # un produit en vente devient frauduleux : la boutique le retire toute seule
+```
+
+| Adresse | Contenu |
+|---|---|
+| http://localhost:8080 | Tableau de bord (lots + QR codes, alertes, notifications) |
+| http://localhost:8080/scan/{lot} | Page affichée au scan du QR code |
+| **http://localhost:8090/boutique/** | **Boutique en ligne** (catalogue, fiche produit + QR code, panier, commande) |
+| http://localhost:8090/docs | Swagger de la boutique |
+| http://localhost:8001/docs ... 8006/docs | Swagger de chaque service (harvest 8001, mill 8002, lab 8003, batch 8004, fraud 8005, notification 8006) |
+| http://localhost:3000 | Grafana, tableau de bord « OliveChain - Vue d'ensemble » |
+| http://localhost:9090 | Prometheus |
+| http://localhost:9411 | Zipkin (traces distribuées des appels Dapr) |
+
+Arrêter : `docker compose down` (ajouter `-v` pour effacer les données Redis et PostgreSQL).
+
+Pour scanner les QR codes avec un téléphone (sous Windows) : `powershell -ExecutionPolicy Bypass -File scripts\scan-telephone.ps1` (ajouter `-Kubernetes` pour minikube). Le script met l'IP Wi-Fi du PC dans les QR codes et ouvre le pare-feu. À la main : `TRACE_PUBLIC_URL=http://192.168.x.x:8080` dans `.env`, puis `docker compose up -d`. Détails : [docs/MISE-A-JOUR-BOUTIQUE.md](docs/MISE-A-JOUR-BOUTIQUE.md).
+
+## 4. Déployer sur Kubernetes (minikube + Istio + Dapr)
+
+Prérequis : minikube, kubectl, [istioctl](https://istio.io/latest/docs/setup/getting-started/#download) 1.23+, [dapr CLI](https://docs.dapr.io/getting-started/install-dapr-cli/) 1.14+. Prévoir 4 CPU et 8 Go de RAM pour minikube.
+
+```bash
+./scripts/k8s-deploy.sh
+```
+
+Le script fait, dans l'ordre :
+1. `minikube start` et active `metrics-server` (requis par l'HPA) ;
+2. installe Istio (profil demo) et ses addons Prometheus, Grafana, Kiali, Jaeger ;
+3. installe Dapr avec `dapr init -k --enable-mtls=false` (c'est Istio qui chiffre) ;
+4. construit les images dans le Docker de minikube ;
+5. applique `k8s/base`, `k8s/dapr`, `k8s/services`, `k8s/istio`.
+
+Ensuite :
+```bash
+kubectl -n istio-system port-forward --address 0.0.0.0 svc/istio-ingressgateway 8080:80
+GATEWAY=http://localhost:8080 python scripts/demo.py normal
+istioctl dashboard kiali      # graphe du trafic entre services
+istioctl dashboard grafana    # importer monitoring/grafana/dashboards/olivechain.json
+```
+
+Via la gateway, les API sont sous `/api/<service>/` (ex. `POST /api/harvest/harvests`), la boutique sous `/boutique/` et le tableau de bord sous `/`.
+
+## 5. Arborescence
+
+```
+olivechain/
+├── services/            code des microservices (un dossier = un service + Dockerfile)
+│   ├── shop/            boutique : API + site web (static/ : HTML, CSS, JS)
+│   └── common/          client Dapr et création de l'app FastAPI, partagés
+├── docker-compose.yml   système complet en local (services + sidecars Dapr + observabilité)
+├── dapr/compose/        composants Dapr pour Docker Compose
+├── k8s/
+│   ├── base/            namespace, ConfigMap, Secrets, Redis, PostgreSQL, HPA
+│   ├── dapr/            composants Dapr pour Kubernetes
+│   ├── services/        Deployment + Service de chaque microservice
+│   ├── istio/           Gateway, VirtualService, DestinationRules, mTLS
+│   └── demo/            trace v2 et étapes du canary (10 %, 50 %, 100 %)
+├── monitoring/          Prometheus et Grafana (tableau de bord provisionné)
+├── scripts/             demo.py, k8s-deploy.sh, k8s-delete.sh
+└── docs/                ARCHITECTURE.md, SOUTENANCE.md, diagrammes (.puml + PNG/SVG)
+```
+
+Les diagrammes sont écrits en PlantUML (`docs/diagrams/*.puml`) et rendus dans `docs/img/`. Pour les modifier : extension PlantUML de VS Code, ou https://www.plantuml.com/plantuml.

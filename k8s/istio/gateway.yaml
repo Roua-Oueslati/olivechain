@@ -1,0 +1,12 @@
+# Point d'entrée unique du système (trafic "nord-sud") : l'Istio Ingress Gateway.
+apiVersion: networking.istio.io/v1beta1
+kind: Gateway
+metadata:
+  name: olivechain-gateway
+  namespace: olivechain
+spec:
+  selector:
+    istio: ingressgateway
+  servers:
+    - port: {number: 80, name: http, protocol: HTTP}
+      hosts: ["*"]

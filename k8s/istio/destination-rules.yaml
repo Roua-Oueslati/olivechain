@@ -1,0 +1,157 @@
+# DestinationRules : politiques appliquées par Envoy côté client.
+#  - subsets v1 / v2 pour le canary de Trace
+#  - outlierDetection = circuit breaker : un Pod qui renvoie des 5xx est écarté 30 s
+---
+apiVersion: networking.istio.io/v1beta1
+kind: DestinationRule
+metadata:
+  name: harvest
+  namespace: olivechain
+spec:
+  host: harvest.olivechain.svc.cluster.local
+  trafficPolicy:
+    tls: {mode: ISTIO_MUTUAL}
+    connectionPool:
+      http: {http1MaxPendingRequests: 100, maxRequestsPerConnection: 10}
+    outlierDetection:
+      consecutive5xxErrors: 5
+      interval: 10s
+      baseEjectionTime: 30s
+      maxEjectionPercent: 50
+---
+apiVersion: networking.istio.io/v1beta1
+kind: DestinationRule
+metadata:
+  name: mill
+  namespace: olivechain
+spec:
+  host: mill.olivechain.svc.cluster.local
+  trafficPolicy:
+    tls: {mode: ISTIO_MUTUAL}
+    connectionPool:
+      http: {http1MaxPendingRequests: 100, maxRequestsPerConnection: 10}
+    outlierDetection:
+      consecutive5xxErrors: 5
+      interval: 10s
+      baseEjectionTime: 30s
+      maxEjectionPercent: 50
+---
+apiVersion: networking.istio.io/v1beta1
+kind: DestinationRule
+metadata:
+  name: lab
+  namespace: olivechain
+spec:
+  host: lab.olivechain.svc.cluster.local
+  trafficPolicy:
+    tls: {mode: ISTIO_MUTUAL}
+    connectionPool:
+      http: {http1MaxPendingRequests: 100, maxRequestsPerConnection: 10}
+    outlierDetection:
+      consecutive5xxErrors: 5
+      interval: 10s
+      baseEjectionTime: 30s
+      maxEjectionPercent: 50
+---
+apiVersion: networking.istio.io/v1beta1
+kind: DestinationRule
+metadata:
+  name: batch
+  namespace: olivechain
+spec:
+  host: batch.olivechain.svc.cluster.local
+  trafficPolicy:
+    tls: {mode: ISTIO_MUTUAL}
+    connectionPool:
+      http: {http1MaxPendingRequests: 100, maxRequestsPerConnection: 10}
+    outlierDetection:
+      consecutive5xxErrors: 5
+      interval: 10s
+      baseEjectionTime: 30s
+      maxEjectionPercent: 50
+---
+apiVersion: networking.istio.io/v1beta1
+kind: DestinationRule
+metadata:
+  name: fraud
+  namespace: olivechain
+spec:
+  host: fraud.olivechain.svc.cluster.local
+  trafficPolicy:
+    tls: {mode: ISTIO_MUTUAL}
+    connectionPool:
+      http: {http1MaxPendingRequests: 100, maxRequestsPerConnection: 10}
+    outlierDetection:
+      consecutive5xxErrors: 5
+      interval: 10s
+      baseEjectionTime: 30s
+      maxEjectionPercent: 50
+---
+apiVersion: networking.istio.io/v1beta1
+kind: DestinationRule
+metadata:
+  name: notification
+  namespace: olivechain
+spec:
+  host: notification.olivechain.svc.cluster.local
+  trafficPolicy:
+    tls: {mode: ISTIO_MUTUAL}
+    connectionPool:
+      http: {http1MaxPendingRequests: 100, maxRequestsPerConnection: 10}
+    outlierDetection:
+      consecutive5xxErrors: 5
+      interval: 10s
+      baseEjectionTime: 30s
+      maxEjectionPercent: 50
+---
+apiVersion: networking.istio.io/v1beta1
+kind: DestinationRule
+metadata:
+  name: trace
+  namespace: olivechain
+spec:
+  host: trace.olivechain.svc.cluster.local
+  trafficPolicy:
+    tls: {mode: ISTIO_MUTUAL}
+    connectionPool:
+      http: {http1MaxPendingRequests: 100, maxRequestsPerConnection: 10}
+    outlierDetection:
+      consecutive5xxErrors: 5
+      interval: 10s
+      baseEjectionTime: 30s
+      maxEjectionPercent: 50
+  subsets:
+    - name: v1
+      labels: {version: v1}
+    - name: v2
+      labels: {version: v2}
+---
+apiVersion: networking.istio.io/v1beta1
+kind: DestinationRule
+metadata:
+  name: shop
+  namespace: olivechain
+spec:
+  host: shop.olivechain.svc.cluster.local
+  trafficPolicy:
+    tls: {mode: ISTIO_MUTUAL}
+    connectionPool:
+      http: {http1MaxPendingRequests: 100, maxRequestsPerConnection: 10}
+    outlierDetection:
+      consecutive5xxErrors: 5
+      interval: 10s
+      baseEjectionTime: 30s
+      maxEjectionPercent: 50
+---
+# PostgreSQL : trafic TCP chiffré en mTLS entre Shop et la base
+apiVersion: networking.istio.io/v1beta1
+kind: DestinationRule
+metadata:
+  name: postgres
+  namespace: olivechain
+spec:
+  host: postgres.olivechain.svc.cluster.local
+  trafficPolicy:
+    tls: {mode: ISTIO_MUTUAL}
+    connectionPool:
+      tcp: {maxConnections: 50, connectTimeout: 5s}

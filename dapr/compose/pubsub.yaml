@@ -1,0 +1,20 @@
+# Bus d'événements : Redis Streams (chaque abonné a son "consumer group",
+# les messages non acquittés restent dans Redis et sont relivrés)
+apiVersion: dapr.io/v1alpha1
+kind: Component
+metadata:
+  name: pubsub
+spec:
+  type: pubsub.redis
+  version: v1
+  metadata:
+    - name: redisHost
+      value: redis:6379
+    - name: redisPassword
+      value: ""
+    - name: consumerID
+      value: "{appID}"
+    - name: processingTimeout
+      value: "15s"
+    - name: redeliverInterval
+      value: "10s"

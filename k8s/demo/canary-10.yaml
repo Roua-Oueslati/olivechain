@@ -1,0 +1,83 @@
+# Canary Istio : 90 % du trafic de Trace vers v1, 10 % vers v2.
+# kubectl apply -f k8s/demo/canary-10.yaml
+# Retour arrière immédiat : kubectl apply -f k8s/istio/virtual-service.yaml
+apiVersion: networking.istio.io/v1beta1
+kind: VirtualService
+metadata:
+  name: olivechain
+  namespace: olivechain
+spec:
+  hosts: ["*"]
+  gateways: [olivechain-gateway]
+  http:
+    - name: api-harvest
+      match:
+        - uri: {prefix: /api/harvest/}
+      rewrite: {uri: /}
+      route:
+        - destination: {host: harvest.olivechain.svc.cluster.local, port: {number: 80}}
+      timeout: 10s
+      retries: {attempts: 3, perTryTimeout: 3s, retryOn: "connect-failure,refused-stream,unavailable,503"}
+    - name: api-mill
+      match:
+        - uri: {prefix: /api/mill/}
+      rewrite: {uri: /}
+      route:
+        - destination: {host: mill.olivechain.svc.cluster.local, port: {number: 80}}
+      timeout: 10s
+      retries: {attempts: 3, perTryTimeout: 3s, retryOn: "connect-failure,refused-stream,unavailable,503"}
+    - name: api-lab
+      match:
+        - uri: {prefix: /api/lab/}
+      rewrite: {uri: /}
+      route:
+        - destination: {host: lab.olivechain.svc.cluster.local, port: {number: 80}}
+      timeout: 10s
+      retries: {attempts: 3, perTryTimeout: 3s, retryOn: "connect-failure,refused-stream,unavailable,503"}
+    - name: api-batch
+      match:
+        - uri: {prefix: /api/batch/}
+      rewrite: {uri: /}
+      route:
+        - destination: {host: batch.olivechain.svc.cluster.local, port: {number: 80}}
+      timeout: 10s
+      retries: {attempts: 3, perTryTimeout: 3s, retryOn: "connect-failure,refused-stream,unavailable,503"}
+    - name: api-fraud
+      match:
+        - uri: {prefix: /api/fraud/}
+      rewrite: {uri: /}
+      route:
+        - destination: {host: fraud.olivechain.svc.cluster.local, port: {number: 80}}
+      timeout: 10s
+      retries: {attempts: 3, perTryTimeout: 3s, retryOn: "connect-failure,refused-stream,unavailable,503"}
+    - name: api-notification
+      match:
+        - uri: {prefix: /api/notification/}
+      rewrite: {uri: /}
+      route:
+        - destination: {host: notification.olivechain.svc.cluster.local, port: {number: 80}}
+      timeout: 10s
+      retries: {attempts: 3, perTryTimeout: 3s, retryOn: "connect-failure,refused-stream,unavailable,503"}
+    - name: shop-site
+      match:
+        - uri: {prefix: /boutique}
+      route:
+        - destination: {host: shop.olivechain.svc.cluster.local, port: {number: 80}}
+      timeout: 15s
+      retries: {attempts: 3, perTryTimeout: 5s, retryOn: "connect-failure,refused-stream,unavailable,503"}
+    - name: api-shop
+      match:
+        - uri: {prefix: /api/shop/}
+      rewrite: {uri: /boutique/api/}
+      route:
+        - destination: {host: shop.olivechain.svc.cluster.local, port: {number: 80}}
+      timeout: 15s
+      retries: {attempts: 3, perTryTimeout: 5s, retryOn: "connect-failure,refused-stream,unavailable,503"}
+    - name: trace-canary
+      route:
+        - destination: {host: trace.olivechain.svc.cluster.local, subset: v1, port: {number: 80}}
+          weight: 90
+        - destination: {host: trace.olivechain.svc.cluster.local, subset: v2, port: {number: 80}}
+          weight: 10
+      timeout: 15s
+      retries: {attempts: 3, perTryTimeout: 5s, retryOn: "5xx,connect-failure"}

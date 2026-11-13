@@ -1,0 +1,50 @@
+@startuml c4-2-containers
+!include <C4/C4_Container>
+title C4 - Niveau 2 : Diagramme de conteneurs - OliveChain
+LAYOUT_TOP_DOWN()
+
+Person(actors, "Acteurs de la filière", "Agriculteur, moulin, labo, embouteilleur")
+Person(consumer, "Consommateur / Client", "Smartphone ou navigateur")
+Person_Ext(admin, "Administrateur")
+
+System_Boundary(oc, "OliveChain (cluster Kubernetes, namespace olivechain)") {
+  Container(gw, "Istio Ingress Gateway", "Envoy", "Point d'entrée unique, routage /api/*, retries, canary")
+  Container(harvest, "Harvest", "Python FastAPI + Dapr", "Récoltes")
+  Container(mill, "Mill", "Python FastAPI + Dapr", "Pressages")
+  Container(labs, "Lab", "Python FastAPI + Dapr", "Analyses et certification")
+  Container(batch, "Batch", "Python FastAPI + Dapr", "Lots, QR codes, expéditions")
+  Container(fraud, "Fraud", "Python FastAPI + Dapr", "Détection des incohérences de volumes")
+  Container(trace, "Trace", "Python FastAPI + Dapr", "Historique d'une bouteille, pages web")
+  Container(notif, "Notification", "Python FastAPI + Dapr", "Alertes aux acteurs")
+  Container(shop, "Shop", "Python FastAPI + Dapr + HTML/JS", "Boutique en ligne : catalogue, panier, commandes")
+  ContainerDb(pg, "PostgreSQL", "PostgreSQL 16", "Produits, stock, commandes (ACID)")
+  ContainerDb(redis, "Redis", "Redis 7", "Bus d'événements (Streams) + State Store")
+  Container(obs, "Observabilité", "Prometheus, Grafana, Kiali, Jaeger", "Métriques, graphe, traces")
+}
+
+Rel(actors, gw, "API REST", "HTTPS")
+Rel(consumer, gw, "Achète en ligne, scanne le QR", "HTTPS")
+Rel(gw, shop, "/boutique, /api/shop")
+Rel(gw, harvest, "/api/harvest")
+Rel(gw, mill, "/api/mill")
+Rel(gw, labs, "/api/lab")
+Rel(gw, batch, "/api/batch")
+Rel(gw, trace, "/  (90% v1, 10% v2)")
+
+Rel(mill, harvest, "Vérifie la récolte", "Dapr invoke")
+Rel(labs, mill, "Vérifie le pressage", "Dapr invoke")
+Rel(batch, labs, "Lit le certificat", "Dapr invoke")
+Rel(trace, batch, "Reconstruit l'historique", "Dapr invoke")
+Rel(trace, fraud, "Lit les alertes", "Dapr invoke")
+
+Rel(harvest, redis, "publie harvest", "Dapr pub/sub")
+Rel(mill, redis, "publie oil", "Dapr pub/sub")
+Rel(labs, redis, "publie quality", "Dapr pub/sub")
+Rel(batch, redis, "publie batch, shipment", "Dapr pub/sub")
+Rel(fraud, redis, "s'abonne à tout, publie fraud", "Dapr pub/sub")
+Rel(notif, redis, "s'abonne à tout", "Dapr pub/sub")
+Rel(shop, pg, "SQL (transactions)", "TCP 5432, mTLS")
+Rel(shop, redis, "s'abonne à batch, fraud, shipment ; publie order", "Dapr pub/sub")
+Rel(shop, trace, "Parcours d'une bouteille", "Dapr invoke")
+Rel(admin, obs, "Supervise")
+@enduml

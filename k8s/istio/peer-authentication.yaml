@@ -1,0 +1,10 @@
+# mTLS STRICT : dans le namespace, les Pods n'acceptent QUE du trafic chiffré
+# et authentifié par un certificat Istio. Un Pod hors mesh ne peut pas les appeler.
+apiVersion: security.istio.io/v1beta1
+kind: PeerAuthentication
+metadata:
+  name: default
+  namespace: olivechain
+spec:
+  mtls:
+    mode: STRICT

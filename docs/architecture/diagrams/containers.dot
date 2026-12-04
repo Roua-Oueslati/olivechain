@@ -1,0 +1,65 @@
+digraph G {
+  graph [rankdir=TB, fontname="Helvetica", fontsize=11, nodesep=0.35, ranksep=0.6, splines=true, bgcolor="white", pad=0.2,
+         label="C4 – Niveau 2 : conteneurs d'OliveChain (vérifié sur le code)", labelloc=t, fontsize=16];
+  node [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=10, fontcolor=white, fillcolor="#1168BD", color="#0B4884", margin="0.15,0.08"];
+  edge [fontname="Helvetica", fontsize=8, color="#666666", fontcolor="#444444", arrowsize=0.6];
+
+  actors [label="Acteurs de la filière\n[Personne]\nagriculteur, moulin, labo,\nembouteilleur", shape=box, fillcolor="#08427B"];
+  consumer [label="Consommateur / Client\n[Personne]\nsmartphone ou navigateur", fillcolor="#08427B"];
+  admin [label="Administrateur\n[Personne]", fillcolor="#686868", color="#4a4a4a"];
+
+  subgraph cluster_oc {
+    label="OliveChain : cluster Kubernetes, namespace olivechain"; fontsize=11; style="dashed"; color="#444444"; fontcolor="#444444";
+    gw [label="Istio Ingress Gateway\n[Envoy]\nentrée unique, routage, retries, canary", fillcolor="#438DD5"];
+
+    harvest [label="Harvest\n[FastAPI + Dapr]\nrécoltes"];
+    mill [label="Mill\n[FastAPI + Dapr]\npressages"];
+    lab [label="Lab\n[FastAPI + Dapr]\nanalyses, certification"];
+    batch [label="Batch\n[FastAPI + Dapr]\nlots, QR codes, export"];
+    fraud [label="Fraud\n[FastAPI + Dapr]\nrègles R1, R2, R3"];
+    trace [label="Trace\n[FastAPI + Dapr]\nhistorique, pages web"];
+    shop [label="Shop\n[FastAPI + Dapr + HTML/JS]\nboutique en ligne"];
+    notif [label="Notification\n[FastAPI + Dapr]\nalertes aux acteurs"];
+
+    redis [label="Redis 7\n[Streams + State Store]\nbus d'événements, état", shape=cylinder, style=filled, fillcolor="#2E6DA4"];
+    pg [label="PostgreSQL 16\n[base de Shop]\nproduits, stock, commandes", shape=cylinder, style=filled, fillcolor="#2E6DA4"];
+    obs [label="Observabilité\nPrometheus, Grafana,\nKiali, Jaeger", fillcolor="#85BBF0", fontcolor="black", color="#5A8FC5"];
+
+    { rank=same; harvest -> mill -> lab -> batch [style=invis]; }
+    { rank=same; notif -> fraud -> trace -> shop [style=invis]; }
+    { rank=same; obs -> redis -> pg [style=invis]; }
+  }
+
+  actors -> gw [label="REST /api/*"];
+  consumer -> gw [label="/boutique, /scan"];
+  admin -> obs [label="supervise"];
+
+  gw -> harvest; gw -> mill; gw -> lab; gw -> batch;
+  gw -> trace [label="/ (v1, canary v2)"]; gw -> shop [label="/boutique, /api/shop"];
+  gw -> fraud [style=dotted]; gw -> notif [style=dotted];
+
+  /* Service Invocation (synchrone) en bleu */
+  edge [color="#1168BD", fontcolor="#1168BD"];
+  mill -> harvest [label="vérifie\nla récolte", constraint=false];
+  lab -> mill [label="vérifie le pressage", constraint=false];
+  batch -> lab [label="certificat", constraint=false];
+  batch -> fraud [label="contrôle avant export"];
+  trace -> batch [label="historique"];
+  shop -> fraud [label="contrôle avant commande", constraint=false];
+  shop -> trace [label="parcours", constraint=false];
+
+  /* Pub/Sub (asynchrone) en orange */
+  edge [color="#D9822B", fontcolor="#B5651D", style=dashed];
+  harvest -> redis [label="harvest"];
+  mill -> redis [label="oil"];
+  lab -> redis [label="quality"];
+  batch -> redis [label="batch, shipment"];
+  redis -> fraud [label="harvest, oil, quality, batch"];
+  fraud -> redis [label="fraud"];
+  redis -> notif [label="tous les topics"];
+  redis -> shop [label="batch, fraud, shipment"];
+  shop -> redis [label="order"];
+
+  edge [color="#333333", fontcolor="#333333", style=solid];
+  shop -> pg [label="SQL, transactions ACID"];
+}

@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>OliveChain – Dossier d'architecture</title>
+<style>
+  @page { size: A4; margin: 18mm 16mm 18mm 16mm; }
+  body { font-family: "DejaVu Sans", Helvetica, Arial, sans-serif; font-size: 10.5pt; line-height: 1.45; color: #1d1d1d; }
+  h1 { font-size: 24pt; color: #3d5a1e; margin: 0 0 4pt; }
+  h2 { font-size: 15pt; color: #3d5a1e; border-bottom: 2px solid #8aa65c; padding-bottom: 3pt; margin-top: 22pt; page-break-after: avoid; }
+  h3 { font-size: 12pt; color: #2f4617; margin-top: 14pt; page-break-after: avoid; }
+  p { margin: 5pt 0; text-align: justify; }
+  table { border-collapse: collapse; width: 100%; margin: 8pt 0; font-size: 9pt; page-break-inside: avoid; }
+  th { background: #eef3e4; text-align: left; }
+  th, td { border: 1px solid #c7d1b6; padding: 4pt 5pt; vertical-align: top; }
+  code { font-family: "DejaVu Sans Mono", monospace; font-size: 8.5pt; background: #f3f3f3; padding: 0 2pt; }
+  figure { margin: 10pt 0; text-align: center; page-break-inside: avoid; }
+  figure img { max-width: 100%; max-height: 225mm; }
+  figcaption { font-size: 9pt; color: #555; font-style: italic; margin-top: 3pt; }
+  .cover { height: 250mm; display: flex; flex-direction: column; justify-content: center; }
+  .cover .sub { font-size: 14pt; color: #555; margin-bottom: 30pt; }
+  .cover .meta { font-size: 11pt; color: #333; }
+  .note { background: #f7f9f2; border-left: 4px solid #8aa65c; padding: 6pt 9pt; margin: 8pt 0; font-size: 9.5pt; }
+  .pb { page-break-before: always; }
+  @page land { size: A4 landscape; margin: 12mm 14mm; }
+  .land { page: land; break-before: page; }
+  .land figure img { max-height: 138mm; }
+  tr { page-break-inside: avoid; }
+  ul { margin: 4pt 0 4pt 16pt; padding: 0; }
+  li { margin: 2pt 0; }
+  .toc li { margin: 3pt 0; }
+</style>
+</head>
+<body>
+
+<section class="cover">
+  <h1>OliveChain</h1>
+  <div class="sub">Dossier d'architecture<br>Traçabilité de l'huile d'olive tunisienne, détection de fraude et boutique en ligne</div>
+  <div class="meta">
+    <p><b>Étudiante :</b> Asma Moussa</p>
+    <p><b>Version :</b> 1.0, novembre 2026</p>
+    <p><b>Contenu :</b> contexte, style architectural, diagrammes C4 (niveaux 1 à 3), catalogue des microservices, communication synchrone et asynchrone, déploiement Kubernetes, sécurité, résilience, observabilité et choix technologiques.</p>
+  </div>
+  <h3>Sommaire</h3>
+  <ol class="toc">
+    <li>Contexte et objectifs</li>
+    <li>Style architectural</li>
+    <li>C4 niveau 1 : contexte</li>
+    <li>C4 niveau 2 : conteneurs</li>
+    <li>Catalogue des microservices</li>
+    <li>Communication entre services</li>
+    <li>C4 niveau 3 : composants du service Fraud</li>
+    <li>Scénarios clés (diagrammes de séquence)</li>
+    <li>Déploiement : Kubernetes, Dapr et Istio</li>
+    <li>Sécurité, résilience et observabilité</li>
+    <li>Choix technologiques</li>
+  </ol>
+</section>
+
+<h2 class="pb">1. Contexte et objectifs</h2>
+<p>La Tunisie est l'un des premiers exportateurs mondiaux d'huile d'olive. La filière souffre de fraudes difficiles à détecter : huile coupée, volumes gonflés au moulin, origine falsifiée. <b>OliveChain</b> suit chaque bouteille de l'arbre jusqu'au consommateur et détecte automatiquement les incohérences de volumes entre les étapes.</p>
+<p>Chaque acteur déclare son étape : l'agriculteur sa récolte, le moulin son pressage, le laboratoire son analyse d'acidité, l'embouteilleur ses lots (avec QR code). Le consommateur scanne le QR code pour voir l'historique, ou achète directement sur la boutique en ligne. Une alerte de fraude bloque les lots concernés, retire les produits de la vente et prévient l'autorité de contrôle (ONH).</p>
+<h3>Exigences qui guident l'architecture</h3>
+<table>
+  <tr><th>Exigence</th><th>Conséquence architecturale</th></tr>
+  <tr><td>Chaque acteur a ses données et son rythme</td><td>Un microservice par acteur, avec ses propres données</td></tr>
+  <tr><td>Pic de charge pendant la récolte (novembre à janvier)</td><td>Mise à l'échelle automatique ciblée (HPA) sur Harvest, Mill, Fraud et Shop</td></tr>
+  <tr><td>Détecter la fraude sans ralentir les acteurs</td><td>Détection asynchrone par événements (Pub/Sub)</td></tr>
+  <tr><td>Ne jamais vendre ni exporter une bouteille suspecte</td><td>Contrôle synchrone auprès de Fraud avant l'export et avant chaque commande</td></tr>
+  <tr><td>Une panne ne doit pas tout arrêter</td><td>Isolation des services, retries, circuit breakers, messages conservés dans Redis Streams</td></tr>
+  <tr><td>Commandes fiables (stock, paiement)</td><td>Base relationnelle PostgreSQL avec transactions ACID pour la boutique</td></tr>
+</table>
+
+<h2>2. Style architectural</h2>
+<p>OliveChain suit une <b>architecture microservices orientée événements</b>, déployée sur <b>Kubernetes</b>, avec deux couches d'infrastructure complémentaires :</p>
+<ul>
+  <li><b>Dapr</b> (runtime distribué, en sidecar) fournit le modèle de programmation : publication et abonnement d'événements, stockage d'état, appel d'un autre service par son nom. Le code Python ne parle qu'à son sidecar sur <code>localhost:3500</code> : il ne connaît ni Redis, ni l'adresse des autres services.</li>
+  <li><b>Istio</b> (service mesh, proxy Envoy en sidecar) gère le réseau : passerelle d'entrée, routage, chiffrement mTLS entre Pods, retries, circuit breaker, canary et télémétrie.</li>
+</ul>
+<p>Principes appliqués :</p>
+<ul>
+  <li><b>Une base par microservice</b> : chaque service possède ses données. Dapr préfixe les clés Redis par l'identifiant de l'application (<code>batch||batch:OC-1234</code>) ; seule la boutique utilise PostgreSQL. Aucun service ne lit les données d'un autre directement.</li>
+  <li><b>Couplage faible</b> : un producteur d'événement ne connaît pas ses abonnés. Par exemple, Batch ne sait pas que la boutique existe ; Shop crée un produit en écoutant <code>BatchBottled</code>.</li>
+  <li><b>Code commun minimal</b> : une petite librairie partagée (<code>services/common/olive_common.py</code>) encapsule les appels au sidecar Dapr, les métriques et les sondes de santé.</li>
+</ul>
+
+<div class="land"><h2>3. C4 niveau 1 : contexte</h2>
+<p>Le système OliveChain vu de l'extérieur : les personnes qui l'utilisent et ce qu'elles en attendent.</p>
+<figure><img src="img/c4-1-context.png"><figcaption>Figure 1 : diagramme de contexte</figcaption></figure></div>
+
+<div class="land"><h2>4. C4 niveau 2 : conteneurs</h2>
+<p>Huit microservices Python (FastAPI), chacun avec son sidecar Dapr, derrière une passerelle Istio. Redis sert à la fois de bus d'événements (Streams) et de magasin d'état ; PostgreSQL est la base propre à la boutique. Les flèches bleues pleines sont des appels synchrones (Dapr Service Invocation), les flèches orange en tirets sont des événements (Dapr Pub/Sub, étiquetés par topic). Les routes <code>/api/fraud</code> et <code>/api/notification</code> (pointillés) servent à la consultation.</p>
+<figure><img src="img/c4-2-containers.png" style="max-height:122mm !important"><figcaption>Figure 2 : diagramme de conteneurs, vérifié sur le code des services</figcaption></figure></div>
+
+<h2 class="pb">5. Catalogue des microservices</h2>
+<table>
+  <tr><th style="width:12%">Service</th><th style="width:24%">Responsabilité</th><th style="width:19%">API principale</th><th style="width:15%">Publie</th><th style="width:15%">S'abonne à</th><th style="width:15%">Appelle (synchrone)</th></tr>
+  <tr><td><b>Harvest</b></td><td>Déclaration des récoltes (kg d'olives, variété, région)</td><td><code>POST/GET /harvests</code></td><td><code>harvest</code> : HarvestRecorded</td><td>–</td><td>–</td></tr>
+  <tr><td><b>Mill</b></td><td>Pressages : volume d'huile obtenu</td><td><code>POST/GET /pressings</code></td><td><code>oil</code> : OilPressed</td><td><code>fraud</code> (pressage marqué SUSPECT)</td><td>Harvest</td></tr>
+  <tr><td><b>Lab</b></td><td>Analyse d'acidité, catégorie (extra vierge, vierge…)</td><td><code>POST/GET /analyses</code></td><td><code>quality</code> : QualityCertified</td><td>–</td><td>Mill</td></tr>
+  <tr><td><b>Batch</b></td><td>Lots de bouteilles, QR code, expédition à l'export</td><td><code>POST /batches</code>, <code>/batches/{id}/qr.png</code>, <code>/batches/{id}/ship</code></td><td><code>batch</code> : BatchBottled ; <code>shipment</code> : ShipmentSent</td><td><code>fraud</code> (lots BLOCKED)</td><td>Mill, Lab, Fraud</td></tr>
+  <tr><td><b>Fraud</b></td><td>Moteur de règles : R1 rendement impossible (&gt; 0,25 L/kg), R2 origine inconnue, R3 sur-embouteillage</td><td><code>GET /alerts</code>, <code>/rules</code></td><td><code>fraud</code> : FraudSuspected</td><td><code>harvest</code>, <code>oil</code>, <code>quality</code>, <code>batch</code></td><td>Harvest, Mill (repli si état inconnu)</td></tr>
+  <tr><td><b>Trace</b></td><td>Historique d'une bouteille, page de scan du QR code, tableau de bord. Sans base de données</td><td><code>GET /trace/{lot}</code>, <code>/scan/{lot}</code>, <code>/</code></td><td>–</td><td>–</td><td>Batch, Mill, Lab, Harvest, Fraud, Notification</td></tr>
+  <tr><td><b>Notification</b></td><td>Journal des alertes et messages aux acteurs (ONH, préparation des commandes)</td><td><code>GET /notifications</code></td><td>–</td><td>tous les topics</td><td>–</td></tr>
+  <tr><td><b>Shop</b></td><td>Boutique en ligne : catalogue automatique, panier, commandes, retrait des produits suspects</td><td>site <code>/boutique/</code>, API <code>/boutique/api/</code></td><td><code>order</code> : OrderPlaced</td><td><code>batch</code>, <code>fraud</code>, <code>shipment</code></td><td>Harvest, Lab, Batch, Trace, Fraud</td></tr>
+</table>
+<p>Stockage : Harvest, Mill, Lab, Batch, Fraud et Notification utilisent le State Store Dapr (Redis). Shop utilise PostgreSQL 16 : décrémenter le stock et créer la commande doivent réussir ou échouer ensemble, et <code>SELECT … FOR UPDATE</code> empêche deux clients d'acheter la dernière bouteille en même temps.</p>
+
+<h2>6. Communication entre services</h2>
+<h3>Synchrone ou asynchrone ?</h3>
+<table>
+  <tr><th>Besoin</th><th>Mode</th><th>Justification</th></tr>
+  <tr><td>Le moulin vérifie que la récolte existe</td><td>Synchrone (Mill → Harvest)</td><td>Il faut la réponse tout de suite pour accepter ou refuser le pressage</td></tr>
+  <tr><td>Trace reconstruit l'historique</td><td>Synchrone, appels en parallèle</td><td>Le consommateur attend la page</td></tr>
+  <tr><td>Contrôle final avant l'export</td><td>Synchrone (Batch → Fraud)</td><td>On ne laisse pas partir un lot si une alerte existe, même si l'événement n'est pas encore arrivé</td></tr>
+  <tr><td>Contrôle avant une commande</td><td>Synchrone (Shop → Fraud)</td><td>On ne vend pas une bouteille suspecte</td></tr>
+  <tr><td>Informer Fraud et Notification d'une nouvelle étape</td><td>Asynchrone (Pub/Sub)</td><td>Le producteur ne connaît pas ses abonnés ; on peut en ajouter sans modifier le code</td></tr>
+  <tr><td>Bloquer les lots et retirer les produits suspects</td><td>Asynchrone (<code>FraudSuspected</code>)</td><td>Batch, Mill, Shop et Notification réagissent chacun de leur côté</td></tr>
+  <tr><td>Un lot embouteillé devient un produit en vente</td><td>Asynchrone (<code>BatchBottled</code> → Shop)</td><td>Batch reste indépendant de la boutique</td></tr>
+</table>
+<h3>Garanties de livraison</h3>
+<p>Redis Streams conserve les messages par groupe de consommateurs (un par service) : si Fraud est arrêté, ses événements s'accumulent et sont livrés à son redémarrage. Dapr livre <i>au moins une fois</i>, donc les abonnés sont <b>idempotents</b> : Fraud ne lève pas deux fois la même alerte (clé <code>alert-key:{règle}:{pressage}</code>), Notification ignore un <code>event_id</code> déjà vu, Shop utilise <code>INSERT … ON CONFLICT DO NOTHING</code>. Changer de broker (Kafka, RabbitMQ) ne demande que de modifier le composant <code>pubsub.yaml</code>, pas le code.</p>
+
+<h2 class="pb">7. C4 niveau 3 : composants du service Fraud</h2>
+<p>L'intérieur d'un Pod Fraud : le code FastAPI (endpoints d'abonnement, moteur de règles, gestion des alertes, API de consultation, métriques), le sidecar Dapr et le proxy Istio. Batch et Shop interrogent aussi l'API <code>/alerts</code> en synchrone avant un export ou une commande, et Mill et Shop sont abonnés au topic <code>fraud</code> comme Batch.</p>
+<figure><img src="img/c4-3-components-fraud.png" style="max-height:170mm"><figcaption>Figure 3 : composants du service Fraud</figcaption></figure>
+
+<div class="land"><h2>8. Scénarios clés</h2>
+<h3>8.1 Parcours normal d'une bouteille</h3>
+<figure><img src="img/uml-2-sequence-normal.png" ><figcaption>Figure 4 : de la récolte au scan du QR code</figcaption></figure></div>
+<div class="land"><h3>8.2 Un moulin fraudeur est bloqué</h3>
+<p>Le moulin déclare 300 L pour 500 kg d'olives (0,60 L/kg, au-delà du maximum de 0,25 L/kg). Fraud publie <code>FraudSuspected</code> ; tous les abonnés réagissent en parallèle, et la création d'un lot à partir de ce pressage est refusée (HTTP 409).</p>
+<figure><img src="img/uml-3-sequence-fraud.png" style="max-height:140mm"><figcaption>Figure 5 : détection et blocage d'une fraude</figcaption></figure></div>
+
+<div class="land"><h2>9. Déploiement : Kubernetes, Dapr et Istio</h2>
+<figure><img src="img/uml-5-deployment.png" style="max-height:150mm"><figcaption>Figure 6 : diagramme de déploiement (minikube). Le partage du trafic de Trace entre v1 et v2 n'est activé que pendant la démonstration du canary ; en configuration de base, 100 % du trafic va vers v1.</figcaption></figure></div>
+<h3 class="pb">9.1 Objets et configuration</h3>
+<p>Chaque Pod applicatif contient <b>3 conteneurs</b> : l'application, <code>daprd</code> (injecté par Dapr) et <code>istio-proxy</code> (injecté par Istio).</p>
+<table>
+  <tr><th>Objet Kubernetes</th><th>Fichier</th><th>Rôle</th></tr>
+  <tr><td>Namespace</td><td><code>k8s/base/00-namespace.yaml</code></td><td>Isole l'application, active l'injection Istio</td></tr>
+  <tr><td>ConfigMap / Secrets</td><td><code>01-configmap.yaml</code>, <code>02-secret.yaml</code></td><td>Seuils de fraude, URL publique ; mots de passe Redis et PostgreSQL</td></tr>
+  <tr><td>Redis, PostgreSQL</td><td><code>03-redis.yaml</code>, <code>05-postgres.yaml</code></td><td>Deployment + volume persistant (PVC 1 Gi) + Service</td></tr>
+  <tr><td>HPA</td><td><code>04-hpa.yaml</code></td><td>Harvest 2→5, Mill 2→4, Fraud 2→4, Shop 1→3 Pods à 60 % CPU</td></tr>
+  <tr><td>Deployments des services</td><td><code>k8s/services/*.yaml</code></td><td>Annotations Dapr, sondes <code>/health</code> et <code>/ready</code>, ressources, RollingUpdate <code>maxUnavailable: 0</code></td></tr>
+  <tr><td>Composants Dapr</td><td><code>k8s/dapr/*.yaml</code></td><td>pubsub et statestore (Redis), configuration (traces), résilience</td></tr>
+  <tr><td>Istio</td><td><code>k8s/istio/*.yaml</code></td><td>Gateway, VirtualService (routes <code>/api/&lt;service&gt;/</code>, <code>/boutique</code>, <code>/</code>), DestinationRules, mTLS STRICT</td></tr>
+</table>
+<p><b>Dapr et Istio ensemble.</b> Dapr s'occupe du modèle de programmation, Istio du réseau. Pour éviter un double chiffrement, le mTLS de Dapr est désactivé et c'est Istio qui chiffre. Le canal interne entre sidecars Dapr (gRPC, port 50002) est exclu d'Envoy, car l'interception par Istio casse la Service Invocation : c'est une incompatibilité connue entre les deux outils.</p>
+<p><b>Canary sur Trace.</b> Istio répartit le trafic HTTP entre versions (10 %, 50 %, puis 100 % vers Trace v2). Fraud reçoit surtout des événements, qu'Istio ne peut pas répartir en pourcentages : il est mis à jour par rolling update Kubernetes.</p>
+
+<h2 class="pb">10. Sécurité, résilience et observabilité</h2>
+<table>
+  <tr><th>Préoccupation</th><th>Mécanisme</th><th>Où</th></tr>
+  <tr><td>Chiffrement et authentification entre Pods</td><td>mTLS STRICT Istio</td><td><code>peer-authentication.yaml</code></td></tr>
+  <tr><td>Point d'entrée unique</td><td>Istio Ingress Gateway</td><td><code>gateway.yaml</code></td></tr>
+  <tr><td>Secrets</td><td>Secrets Kubernetes lus par les composants Dapr et PostgreSQL</td><td><code>02-secret.yaml</code>, <code>05-postgres.yaml</code></td></tr>
+  <tr><td>Retries et timeouts réseau</td><td>Envoy : timeout 10 s, 3 tentatives de 3 s</td><td><code>virtual-service.yaml</code></td></tr>
+  <tr><td>Circuit breaker réseau</td><td><code>outlierDetection</code> : un Pod qui renvoie 5 erreurs 5xx est écarté</td><td><code>destination-rules.yaml</code></td></tr>
+  <tr><td>Retries applicatifs</td><td>Dapr : 3 retries sur les appels, retries illimités sur la livraison d'événements, circuit breaker par service</td><td><code>k8s/dapr/resiliency.yaml</code></td></tr>
+  <tr><td>Mises à jour sans coupure</td><td>Readiness probe + RollingUpdate <code>maxUnavailable: 0</code></td><td><code>k8s/services/*.yaml</code></td></tr>
+  <tr><td>Métriques</td><td><code>/metrics</code> sur chaque service (HTTP + métier : kg récoltés, litres pressés, alertes, commandes, chiffre d'affaires), sidecars Dapr</td><td>Prometheus, Grafana</td></tr>
+  <tr><td>Traces distribuées</td><td>Spans envoyés par Dapr</td><td>Zipkin (Compose), Jaeger (Kubernetes)</td></tr>
+  <tr><td>Topologie du maillage</td><td>Graphe des appels en temps réel</td><td>Kiali</td></tr>
+</table>
+
+<h2>11. Choix technologiques</h2>
+<table>
+  <tr><th>Technologie</th><th>Rôle</th><th>Pourquoi ce choix</th></tr>
+  <tr><td>Python 3.12 + FastAPI</td><td>Code des 8 services</td><td>Rapide à écrire, asynchrone (httpx, asyncpg), documentation Swagger générée automatiquement</td></tr>
+  <tr><td>Dapr 1.14</td><td>Pub/Sub, état, invocation</td><td>Le code ne dépend d'aucune technologie d'infrastructure ; broker et base remplaçables par configuration</td></tr>
+  <tr><td>Redis 7 (Streams)</td><td>Bus d'événements et State Store</td><td>Léger, persistant, groupes de consommateurs ; un seul composant pour deux usages</td></tr>
+  <tr><td>PostgreSQL 16</td><td>Base de la boutique</td><td>Transactions ACID et verrouillage pour le stock et les commandes</td></tr>
+  <tr><td>Docker / Docker Compose</td><td>Images et environnement de développement</td><td>Démarrage local de toute la plateforme en une commande</td></tr>
+  <tr><td>Kubernetes (minikube)</td><td>Orchestration</td><td>Auto-réparation, mise à l'échelle (HPA), rolling updates</td></tr>
+  <tr><td>Istio</td><td>Service mesh</td><td>mTLS, routage, canary, résilience réseau sans code</td></tr>
+  <tr><td>Prometheus, Grafana, Kiali, Zipkin/Jaeger</td><td>Observabilité</td><td>Standards open source, intégrés à Dapr et Istio</td></tr>
+  <tr><td>HTML, CSS, JavaScript sans framework</td><td>Site de la boutique et pages Trace</td><td>Servi par le même conteneur que l'API, aucune chaîne de build</td></tr>
+</table>
+<div class="note">Les sources des diagrammes sont dans <code>docs/architecture/diagrams/</code> (PlantUML, et Graphviz pour la figure 2). Les diagrammes ont été recoupés avec le code des services (<code>services/*/main.py</code>) et les manifestes Kubernetes (<code>k8s/</code>).</div>
+
+</body>
+</html>

@@ -107,6 +107,23 @@ spec:
 apiVersion: networking.istio.io/v1beta1
 kind: DestinationRule
 metadata:
+  name: customer
+  namespace: olivechain
+spec:
+  host: customer.olivechain.svc.cluster.local
+  trafficPolicy:
+    tls: {mode: ISTIO_MUTUAL}
+    connectionPool:
+      http: {http1MaxPendingRequests: 100, maxRequestsPerConnection: 10}
+    outlierDetection:
+      consecutive5xxErrors: 5
+      interval: 10s
+      baseEjectionTime: 30s
+      maxEjectionPercent: 50
+---
+apiVersion: networking.istio.io/v1beta1
+kind: DestinationRule
+metadata:
   name: trace
   namespace: olivechain
 spec:

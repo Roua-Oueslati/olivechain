@@ -9,9 +9,10 @@ Pages HTML :
 """
 import asyncio
 import html
+import os
 
 from fastapi import HTTPException
-from fastapi.responses import HTMLResponse, Response
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from olive_common import APP_VERSION, create_app, dapr
 
@@ -100,9 +101,11 @@ e = lambda x: html.escape(str(x if x is not None else ""))  # noqa: E731
 
 @app.get("/", response_class=HTMLResponse, include_in_schema=False)
 async def dashboard():
-    batches, alerts, notes = await asyncio.gather(
+    batches, alerts, notes, crm = await asyncio.gather(
         dapr.invoke_json("batch", "batches"), dapr.invoke_json("fraud", "alerts"),
-        dapr.invoke_json("notification", "notifications?limit=15"), return_exceptions=True)
+        dapr.invoke_json("notification", "notifications?limit=15"), dapr.invoke_json("customer", "stats"),
+        return_exceptions=True)
+    crm = crm if isinstance(crm, dict) else None
     batches = batches if isinstance(batches, list) else []
     alerts = alerts if isinstance(alerts, list) else []
     notes = notes if isinstance(notes, list) else []
@@ -120,7 +123,18 @@ async def dashboard():
     note_rows = "".join(
         f"<tr><td class='{e(n['level'])}'>{e(n['level'])}</td><td>{e(n['message'])}</td><td class='muted'>{e(n['to'])}</td></tr>"
         for n in notes)
-    body = f"""
+    if crm:
+        to_contact = f" · <span class='CRITICAL'>{crm['to_contact']} client(s) à contacter</span>" if crm["to_contact"] else ""
+        names = {"PROSPECT": "Prospects", "NOUVEAU": "Nouveaux", "REGULIER": "Réguliers", "FIDELE": "Fidèles", "VIP": "VIP"}
+        segs = " · ".join(f"{names.get(k, k)} {v}" for k, v in crm["by_segment"].items() if v)
+        crm_card = (f"<div class='card'><h2>👥 Clients (CRM)</h2><p><b>{crm['customers']}</b> clients · "
+                    f"<b>{crm['orders']}</b> commandes · <b>{crm['revenue']:.2f} DT</b> · panier moyen "
+                    f"<b>{crm['average_basket']:.2f} DT</b>"
+                    f"{to_contact}</p>"
+                    f"<p class='muted'>{e(segs) or 'Aucun client pour l’instant'}</p><a href='/crm'>Ouvrir le CRM clients →</a></div>")
+    else:
+        crm_card = "<div class='card'><h2>👥 Clients (CRM)</h2><p class='muted'>Service Customer indisponible</p></div>"
+    body = f"""{crm_card}
 <div class="card"><h2>Lots de bouteilles</h2><table><tr><th>QR</th><th>Lot</th><th>Catégorie</th><th>Volume</th><th>Statut</th></tr>{rows}</table></div>
 <div class="card"><h2>🚨 Alertes de fraude</h2><table><tr><th>Règle</th><th>Motif</th><th>Pressage</th><th>Date</th></tr>{alert_rows}</table></div>
 <div class="card"><h2>Notifications</h2><table>{note_rows}</table></div>
@@ -158,3 +172,13 @@ async def scan(batch_id: str):
 <p class="muted">{e(t['batch']['bottles'])} bouteilles · statut {e(t['status'])}</p><ul class="tl">{steps}</ul></div>{extra}
 <p class="muted"><a href="/">Tableau de bord</a> · <a href="/trace/{e(batch_id)}">JSON</a></p>"""
     return page(f"OliveChain - Lot {batch_id}", body)
+
+
+CRM_PUBLIC_URL = os.getenv("CRM_PUBLIC_URL", "http://localhost:8007").rstrip("/")
+
+
+@app.get("/crm", include_in_schema=False)
+def crm_redirect():
+    """En Docker Compose le CRM a son propre port (8007) : on y redirige.
+    En Kubernetes, Istio envoie /crm directement au service Customer."""
+    return RedirectResponse(f"{CRM_PUBLIC_URL}/crm")

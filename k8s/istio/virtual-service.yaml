@@ -1,6 +1,7 @@
 # Routage HTTP depuis la Gateway :
 #   /api/<service>/...  -> le microservice correspondant (API REST)
 #   /boutique/...       -> Shop (site web e-commerce), /api/shop/ -> son API
+#   /crm/...            -> Customer (CRM clients), /api/customer/ -> son API
 #   /...                -> Trace (page consommateur et tableau de bord)
 # Chaque route a un timeout et des retries automatiques (gérés par Envoy, sans code).
 # Trace : 100 % vers v1 au départ. Le canary se fait avec les fichiers de k8s/demo/.
@@ -76,6 +77,21 @@ spec:
         - destination: {host: shop.olivechain.svc.cluster.local, port: {number: 80}}
       timeout: 15s
       retries: {attempts: 3, perTryTimeout: 5s, retryOn: "connect-failure,refused-stream,unavailable,503"}
+    - name: crm-site
+      match:
+        - uri: {prefix: /crm}
+      route:
+        - destination: {host: customer.olivechain.svc.cluster.local, port: {number: 80}}
+      timeout: 10s
+      retries: {attempts: 3, perTryTimeout: 3s, retryOn: "connect-failure,refused-stream,unavailable,503"}
+    - name: api-customer
+      match:
+        - uri: {prefix: /api/customer/}
+      rewrite: {uri: /}
+      route:
+        - destination: {host: customer.olivechain.svc.cluster.local, port: {number: 80}}
+      timeout: 10s
+      retries: {attempts: 3, perTryTimeout: 3s, retryOn: "connect-failure,refused-stream,unavailable,503"}
     - name: trace-canary
       route:
         - destination: {host: trace.olivechain.svc.cluster.local, subset: v1, port: {number: 80}}

@@ -2,7 +2,7 @@
 Notification Service : prévient les acteurs de la chaîne à chaque événement.
 (Dans ce projet, les notifications sont journalisées et consultables via l'API ;
 on pourrait brancher un envoi SMS / e-mail à cet endroit.)
-S'abonne : harvest, oil, quality, batch, shipment, fraud
+S'abonne : harvest, oil, quality, batch, shipment, fraud, order, customer (CRM)
 """
 import logging
 
@@ -15,7 +15,7 @@ log = logging.getLogger("notification")
 SENT = Counter("olivechain_notifications_total", "Notifications envoyées", ["level"])
 MAX_FEED = 200
 
-TOPICS = ["harvest", "oil", "quality", "batch", "shipment", "fraud", "order"]
+TOPICS = ["harvest", "oil", "quality", "batch", "shipment", "fraud", "order", "customer"]
 
 
 def render(evt: dict) -> tuple[str, str, str]:
@@ -35,6 +35,12 @@ def render(evt: dict) -> tuple[str, str, str]:
         return "CRITICAL", "ONH, Moulin, Embouteilleur", f"FRAUDE SUSPECTÉE ({evt['rule']}) : {evt['reason']}. Lots du pressage {evt['pressing_id']} bloqués."
     if t == "OrderPlaced":
         return "INFO", "Préparation, Client", f"Commande {evt['order_number']} de {evt['customer_name']} ({evt['city']}) : {sum(i['quantity'] for i in evt['items'])} bouteille(s), {evt['total']:.2f} DT"
+    if t == "CustomerCreated":
+        return "INFO", "Service client", f"Nouveau client dans le CRM : {evt['customer_name']} ({evt.get('city') or 'ville inconnue'})"
+    if t == "CustomerSegmentChanged":
+        return "INFO", "Service client, Marketing", f"{evt['customer_name']} devient {evt['new_segment'].replace('_', ' ').lower()} ({evt['orders_count']} commande(s), {evt['total_spent']:.2f} DT)"
+    if t == "CustomerRecallRequired":
+        return "CRITICAL", "Service client", f"RAPPEL PRODUIT : prévenir {evt['customer_name']} ({evt.get('phone') or 'sans téléphone'}), {evt['bottles']} bouteille(s) du pressage {evt['pressing_id']}"
     return "INFO", "Tous", f"Événement {t}"
 
 

@@ -1,0 +1,79 @@
+@startuml uml-5-deployment
+title UML - Diagramme de déploiement (Kubernetes + Dapr + Istio)
+skinparam nodesep 20
+skinparam ranksep 40
+
+actor Utilisateur
+node "Cluster Kubernetes (minikube)" {
+  node "namespace istio-system" {
+    component "istio-ingressgateway\n(Envoy)" as IG
+    component "istiod" as ISTIOD
+    component "Prometheus" as PROM
+    component "Grafana" as GRAF
+    component "Kiali" as KIALI
+    component "Jaeger / Zipkin" as JAEG
+  }
+  node "namespace dapr-system" {
+    component "dapr-operator" as DOP
+    component "dapr-sidecar-injector" as DSI
+    component "dapr-placement / sentry" as DPS
+  }
+  node "namespace olivechain\n(istio-injection=enabled)" {
+    node "Pod harvest (x2..5, HPA)" as PH {
+      artifact "harvest:1.0\n(FastAPI :8000)" as H
+      component "daprd :3500" as HD
+      component "istio-proxy" as HE
+    }
+    node "Pod mill (x2..4, HPA)" as PM {
+      artifact "mill:1.0" as M
+      component "daprd" as MD
+      component "istio-proxy" as ME
+    }
+    node "Pod fraud (x2..4, HPA)" as PF {
+      artifact "fraud:1.0" as F
+      component "daprd" as FD
+      component "istio-proxy" as FE
+    }
+    node "Pods lab (x1), batch (x2), notification (x1)" as PO
+    node "Pods trace v1 (x2) / trace v2 (x1)" as PT
+    node "Pod shop (x1..3, HPA)" as PS {
+      artifact "shop:1.0\n(FastAPI + site web)" as S
+      component "daprd" as SD
+      component "istio-proxy" as SE
+    }
+    node "Pod postgres" as PPG {
+      database "PostgreSQL 16\n(PVC 1 Gi)" as PG
+    }
+    node "Pod redis" as PR {
+      database "Redis 7\n(PVC 1 Gi)" as R
+    }
+    file "ConfigMap\nolivechain-config" as CM
+    file "Secret\nredis-secret" as SEC
+    file "Secret\npostgres-secret" as PSEC
+    file "Components Dapr\npubsub, statestore" as COMP
+  }
+}
+
+Utilisateur --> IG : HTTP :80
+IG --> PT : / (v1, canary v2 en démo)
+IG --> PH : /api/harvest
+IG --> PM : /api/mill
+IG --> PO : /api/lab, /api/batch, /api/notification
+IG --> PF : /api/fraud
+IG --> PS : /boutique, /api/shop
+S --> PG : SQL :5432 (mTLS)
+SD --> R : abonné batch, fraud, shipment
+PSEC ..> PS
+PSEC ..> PPG
+HD --> R : Streams + State (mTLS Istio)
+MD --> R
+FD --> R
+MD ..> HD : Dapr invoke (gRPC :50002)
+DSI ..> PH : injecte daprd
+ISTIOD ..> PH : injecte istio-proxy, certificats mTLS
+PROM ..> PH : scrape /metrics
+GRAF --> PROM
+KIALI --> PROM
+CM ..> PH
+SEC ..> COMP
+@enduml

@@ -8,7 +8,8 @@ Shop Service : la boutique en ligne d'OliveChain.
     fraud -> FraudSuspected : les produits issus du pressage suspect sont RETIRÉS de la vente
     shipment -> ShipmentSent : un lot parti entièrement à l'export n'est plus vendu en ligne
 - Appelle (Dapr Service Invocation) : harvest (origine du lot), batch (QR code), trace (historique), fraud (contrôle avant paiement)
-- Publie : OrderPlaced (topic "order")
+- Publie : OrderPlaced (topic "order"), lu par Notification et par le CRM (service Customer)
+- Appelle aussi customer (CRM) pour afficher l'espace fidélité du client
 - Sert le site web de vente sur /boutique
 """
 import asyncio
@@ -18,6 +19,7 @@ import random
 import string
 from contextlib import asynccontextmanager
 from pathlib import Path
+from urllib.parse import quote
 
 import asyncpg
 from fastapi import APIRouter, HTTPException
@@ -296,14 +298,19 @@ async def place_order(body: OrderIn):
                                   oid, p["id"], q, p["price"])
 
     # 3. Événement pour les autres services (Notification)
-    items = [{"sku": p["sku"], "name": p["name"], "batch_id": p["batch_id"], "quantity": q,
-              "unit_price": float(p["price"])} for p, q in lines]
+    items = [{"sku": p["sku"], "name": p["name"], "batch_id": p["batch_id"], "pressing_id": p["pressing_id"],
+              "variety": p["variety"], "region": p["region"], "quantity": q, "unit_price": float(p["price"])}
+             for p, q in lines]
+    # L'événement porte les coordonnées du client : le CRM (service Customer) construit sa fiche avec,
+    # sans jamais lire cette base PostgreSQL.
     await dapr.publish("order", "OrderPlaced", {"order_number": num, "customer_name": body.customer_name,
-                                                "city": body.city, "total": total, "items": items})
+                                                "email": body.email, "phone": body.phone, "city": body.city,
+                                                "total": total, "items": items})
     ORDERS.inc()
     REVENUE.inc(total)
     await refresh_gauge()
-    return {"order_number": num, "total": total, "shipping": shipping, "items": items, "status": "CONFIRMEE"}
+    return {"order_number": num, "total": total, "shipping": shipping, "items": items, "status": "CONFIRMEE",
+            "loyalty_points_earned": int(total)}
 
 
 @api.get("/orders")
@@ -321,6 +328,26 @@ async def get_order(number: str):
         """SELECT p.sku, p.name, p.batch_id, i.quantity, i.unit_price FROM order_items i
            JOIN products p ON p.id = i.product_id WHERE i.order_id=$1""", o["id"])
     return {**row(o), "items": [row(i) for i in items]}
+
+
+@api.get("/fidelite")
+async def loyalty(email: EmailStr):
+    """Espace fidélité du client : demandé au CRM (service Customer) par Dapr Service Invocation.
+    On ne renvoie au navigateur que des informations non sensibles."""
+    try:
+        r = await dapr.invoke("customer", f"customers/by-email?email={quote(str(email))}")
+    except Exception:  # noqa: BLE001
+        raise HTTPException(503, "Espace fidélité momentanément indisponible")
+    if r.status_code == 404:
+        raise HTTPException(404, "Aucune commande avec cet e-mail pour l'instant")
+    if r.status_code >= 300:
+        raise HTTPException(503, "Espace fidélité momentanément indisponible")
+    c = r.json()
+    return {"first_name": c["name"].split(" ")[0], "segment": c["segment"], "orders_count": c["orders_count"],
+            "total_spent": c["total_spent"], "loyalty_points": c["loyalty_points"],
+            "favorite_variety": c["favorite_variety"],
+            "orders": [{k: o[k] for k in ("order_number", "date", "total", "points")} for o in c["orders"][:10]],
+            "recall": any(x["status"] == "A_CONTACTER" for x in c.get("recalls", []))}
 
 
 @api.get("/stats")

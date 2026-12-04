@@ -90,6 +90,19 @@ C'est le principe **« une base de données par microservice »** : aucun autre 
 - **Commande** : contrôle synchrone auprès de Fraud, puis transaction SQL, puis publication de `OrderPlaced` (Notification prévient la préparation). Paiement simulé (à la livraison).
 - **Métriques** : `olivechain_orders_total`, `olivechain_revenue_dt_total`, `olivechain_products_on_sale`, `olivechain_products_retired` (panneaux « Boutique » dans Grafana).
 
+### Le CRM clients (service Customer)
+
+Le service **customer** fait d'OliveChain un **CRM cloud native**. Il ne lit jamais la base PostgreSQL de la boutique : tout arrive par événements.
+
+- `OrderPlaced` (topic `order`) : crée ou met à jour la fiche du client (identifiant stable dérivé de l'e-mail), ajoute la commande à son historique avec le lot et le pressage de chaque bouteille, crédite 1 point de fidélité par dinar et recalcule le segment (prospect, nouveau, régulier, fidèle, VIP).
+- `FraudSuspected` (topic `fraud`) : retrouve les clients qui ont acheté une bouteille du pressage suspect et les met dans la liste « à contacter » (rappel produit).
+- Publie sur le topic `customer` : `CustomerCreated`, `CustomerSegmentChanged`, `CustomerRecallRequired` (lus par Notification).
+- Appelé par Shop (espace fidélité du client) et par Trace (résumé CRM du tableau de bord).
+- Données : State Store Dapr (Redis), clés `customer:<id>`. Pages : `/crm` et `/crm/clients/{id}`.
+
+![Le microservice Customer](diagrammes-simples/22-customer-crm.png)
+![Séquence commande -> CRM](diagrammes-simples/21-sequence-crm.png)
+
 ## 5. Kubernetes
 
 | Objet | Fichier | Rôle |

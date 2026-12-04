@@ -1,7 +1,12 @@
 # 🫒 OliveChain
 
-**Traçabilité de l'huile d'olive tunisienne, de l'arbre à la bouteille.**
+**Déploiement d'un CRM cloud native basé sur une architecture microservices.**
+Le CRM (gestion de la relation client) de la filière oléicole tunisienne : fiches clients, historique d'achats, fidélité, segmentation, rappels produits, boutique en ligne, et traçabilité de chaque bouteille de l'arbre à la table.
 Projet du module *Services et administration des réseaux* : déployer et administrer une application cloud native à base de microservices.
+
+Le **CRM** est porté par le 9e microservice, **customer** : à chaque commande de la boutique (événement `OrderPlaced`), il crée ou met à jour la fiche du client, crédite ses points de fidélité (1 DT = 1 point) et recalcule son segment (prospect, nouveau, régulier, fidèle, VIP). Si un lot déjà vendu est ensuite bloqué pour fraude, il retrouve les clients concernés et les met dans la liste « à contacter ». Tableau de bord : `/crm`.
+
+![CRM clients](docs/screenshots/crm-dashboard.png)
 
 Chaque bouteille porte un QR code. En le scannant, le consommateur voit le parcours complet : verger, moulin, analyse du laboratoire, embouteillage, expédition. Un service de détection de fraude surveille les volumes déclarés et **bloque automatiquement** les lots suspects (huile coupée, faux rendement, origine inconnue).
 
@@ -19,12 +24,13 @@ Une **vraie boutique en ligne** (8e microservice, base PostgreSQL) vend les bout
 
 | Exigence du cours | Où la trouver |
 |---|---|
-| Architecture microservices | 8 services indépendants dans `services/`, chacun avec ses propres données |
+| CRM cloud native | `services/customer/` : fiches clients, historique, fidélité, segments, interactions, rappels produits, pages `/crm` |
+| Architecture microservices | 9 services indépendants dans `services/`, chacun avec ses propres données |
 | Python FastAPI | `services/*/main.py` (documentation Swagger sur `/docs`) |
 | Docker | Un `Dockerfile` par service, image non-root |
 | Docker Compose | `docker-compose.yml` : tout le système en une commande |
-| Dapr Pub/Sub | 7 topics : `harvest`, `oil`, `quality`, `batch`, `shipment`, `fraud`, `order` (Redis Streams) |
-| Dapr Service Invocation | Mill → Harvest, Lab → Mill, Batch → Lab/Mill/Fraud, Trace → tous, Shop → Harvest/Lab/Batch/Trace/Fraud |
+| Dapr Pub/Sub | 8 topics : `harvest`, `oil`, `quality`, `batch`, `shipment`, `fraud`, `order`, `customer` (Redis Streams) |
+| Dapr Service Invocation | Mill → Harvest, Lab → Mill, Batch → Lab/Mill/Fraud, Trace → tous, Shop → Harvest/Lab/Batch/Trace/Fraud/Customer, Trace → Customer |
 | Base de données relationnelle | PostgreSQL pour la boutique (une base par microservice, transactions ACID, `SELECT ... FOR UPDATE`) |
 | Dapr State Store | Redis, une clé préfixée par service (`dapr/`, `k8s/dapr/`) |
 | Dapr Resiliency | Retries et circuit breaker (`resiliency.yaml`) |
@@ -35,6 +41,7 @@ Une **vraie boutique en ligne** (8e microservice, base PostgreSQL) vend les bout
 | C4 | Contexte, Conteneurs, Composants (Fraud) : `docs/img/` |
 
 Les explications d'architecture sont dans [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) et le déroulé de la soutenance dans [docs/SOUTENANCE.md](docs/SOUTENANCE.md).
+Le guide pas à pas du jour de la soutenance (chaque commande et quoi dire) : [docs/JOUR-J-SOUTENANCE.md](docs/JOUR-J-SOUTENANCE.md).
 
 ## 2. Les microservices
 
@@ -46,8 +53,9 @@ Les explications d'architecture sont dans [docs/ARCHITECTURE.md](docs/ARCHITECTU
 | **batch** | Lots de bouteilles, QR codes, expédition | `BatchBottled`, `ShipmentSent` | `fraud` |
 | **fraud** | Vérifie la cohérence des volumes, bloque les lots | `FraudSuspected` | `harvest`, `oil`, `quality`, `batch` |
 | **trace** | Reconstruit l'historique d'une bouteille, pages web | | |
-| **notification** | Prévient les acteurs (et l'ONH en cas de fraude) | | tous |
-| **shop** | Boutique en ligne : site web, catalogue, panier, commandes, stock (PostgreSQL) | `OrderPlaced` | `batch`, `fraud`, `shipment` |
+| **notification** | Prévient les acteurs (et l'ONH en cas de fraude), le service client et le marketing | | tous |
+| **shop** | Boutique en ligne : site web, catalogue, panier, commandes, stock (PostgreSQL), espace fidélité | `OrderPlaced` | `batch`, `fraud`, `shipment` |
+| **customer** | **CRM** : fiches clients, historique d'achats, fidélité, segments, interactions, rappels produits, pages `/crm` | `CustomerCreated`, `CustomerSegmentChanged`, `CustomerRecallRequired` | `order`, `fraud` |
 
 **Règles de fraude** (`services/fraud/main.py`) :
 - `RENDEMENT_IMPOSSIBLE` : plus de 0,25 L d'huile par kg d'olives (500 kg donnent environ 100 L).
@@ -68,6 +76,8 @@ python scripts/demo.py reprise fraud  # ...et redémarrer Fraud : les événemen
 python scripts/demo.py catalogue    # remplit la boutique : Chemlali (Sfax), Chetoui (Béja), Zarrazi (Gabès), Oueslati (Kairouan)
 python scripts/demo.py acheter      # une commande en ligne : le stock baisse dans PostgreSQL
 python scripts/demo.py retrait      # un produit en vente devient frauduleux : la boutique le retire toute seule
+python scripts/demo.py crm          # CRM : 3 clients commandent -> fiches, points de fidélité, segments
+python scripts/demo.py rappel       # CRM : un client a acheté un lot ensuite bloqué -> « client à contacter »
 ```
 
 | Adresse | Contenu |
@@ -76,6 +86,9 @@ python scripts/demo.py retrait      # un produit en vente devient frauduleux : l
 | http://localhost:8080/scan/{lot} | Page affichée au scan du QR code |
 | **http://localhost:8090/boutique/** | **Boutique en ligne** (catalogue, fiche produit + QR code, panier, commande) |
 | http://localhost:8090/docs | Swagger de la boutique |
+| **http://localhost:8007/crm** | **CRM clients** (indicateurs, segments, liste et fiches clients, rappels produits) ; aussi via http://localhost:8080/crm |
+| http://localhost:8007/docs | Swagger du CRM (clients, interactions, rappels, statistiques) |
+| http://localhost:8090/boutique/#/fidelite | Espace fidélité du client dans la boutique |
 | http://localhost:8001/docs ... 8006/docs | Swagger de chaque service (harvest 8001, mill 8002, lab 8003, batch 8004, fraud 8005, notification 8006) |
 | http://localhost:3000 | Grafana, tableau de bord « OliveChain - Vue d'ensemble » |
 | http://localhost:9090 | Prometheus |
@@ -108,7 +121,7 @@ istioctl dashboard kiali      # graphe du trafic entre services
 istioctl dashboard grafana    # importer monitoring/grafana/dashboards/olivechain.json
 ```
 
-Via la gateway, les API sont sous `/api/<service>/` (ex. `POST /api/harvest/harvests`), la boutique sous `/boutique/` et le tableau de bord sous `/`.
+Via la gateway, les API sont sous `/api/<service>/` (ex. `POST /api/harvest/harvests`, `GET /api/customer/customers`), la boutique sous `/boutique/`, le CRM sous `/crm` et le tableau de bord sous `/`.
 
 ## 5. Arborescence
 
@@ -116,6 +129,7 @@ Via la gateway, les API sont sous `/api/<service>/` (ex. `POST /api/harvest/harv
 olivechain/
 ├── services/            code des microservices (un dossier = un service + Dockerfile)
 │   ├── shop/            boutique : API + site web (static/ : HTML, CSS, JS)
+│   ├── customer/        CRM : fiches clients, fidélité, segments, rappels, pages /crm
 │   └── common/          client Dapr et création de l'app FastAPI, partagés
 ├── docker-compose.yml   système complet en local (services + sidecars Dapr + observabilité)
 ├── dapr/compose/        composants Dapr pour Docker Compose

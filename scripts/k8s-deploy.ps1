@@ -24,7 +24,7 @@ if ($LASTEXITCODE -ne 0) { dapr init -k --enable-mtls=false --wait }
 
 Step "4. Images : construites avec Docker Desktop puis chargées dans minikube"
 docker compose build
-foreach ($s in "harvest", "mill", "lab", "batch", "fraud", "trace", "notification", "shop") {
+foreach ($s in "harvest", "mill", "lab", "batch", "fraud", "trace", "notification", "shop", "customer") {
     Write-Host "Chargement de olivechain/${s}:1.0 dans minikube..."
     minikube image load "olivechain/${s}:1.0"
 }

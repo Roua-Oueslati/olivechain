@@ -1,0 +1,43 @@
+@startuml uml-6-sequence-boutique
+title UML - Séquence : de la mise en bouteille à l'achat en ligne (et au retrait automatique)
+autonumber
+actor Embouteilleur
+participant Batch
+queue "Redis Streams" as Bus
+participant Shop
+database PostgreSQL as PG
+participant Harvest
+participant Fraud
+participant Notification
+actor Client
+
+== 1. Un lot embouteillé devient un produit en vente ==
+Embouteilleur -> Batch : POST /batches (100 x 75 cl)
+Batch -> Bus : publish batch / BatchBottled
+Bus -> Shop : BatchBottled
+Shop -> Harvest : Dapr invoke GET /harvests/{id} (variété, région, verger)
+Shop -> PG : INSERT INTO products (... ON CONFLICT DO NOTHING) : idempotent
+note right of Shop : prix = prix/litre x volume\nselon la catégorie du laboratoire
+
+== 2. Achat en ligne ==
+Client -> Shop : GET /boutique (site web)
+Client -> Shop : POST /boutique/api/orders (panier)
+Shop -> Fraud : Dapr invoke GET /alerts?pressing_id=... (contrôle avant validation)
+Fraud --> Shop : [] aucune alerte
+Shop -> PG : BEGIN ; SELECT ... FOR UPDATE ; UPDATE stock ; INSERT orders ; COMMIT
+Shop -> Bus : publish order / OrderPlaced
+Shop --> Client : 200 Commande CMD-XXXXXX confirmée
+Bus -> Notification : OrderPlaced
+Notification -> Notification : alerte « Préparation »
+
+== 3. Fraude détectée APRÈS la mise en vente ==
+Embouteilleur -> Batch : POST /batches (2e lot sur le même pressage)
+Batch -> Bus : BatchBottled
+Bus -> Fraud : BatchBottled
+Fraud -> Fraud : 250 L embouteillés > 100 L pressés x 1.02
+Fraud -> Bus : publish fraud / FraudSuspected (SUR_EMBOUTEILLAGE)
+Bus -> Shop : FraudSuspected
+Shop -> PG : UPDATE products SET status='RETIRE'
+Client -> Shop : POST /orders (produit retiré)
+Shop --> Client : 409 Produit retiré de la vente
+@enduml

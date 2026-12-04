@@ -17,6 +17,7 @@ x-service: &service
   environment: &env
     APP_VERSION: v1
     TRACE_PUBLIC_URL: ${TRACE_PUBLIC_URL:-http://localhost:8080}
+    CRM_PUBLIC_URL: ${CRM_PUBLIC_URL:-http://localhost:8007}
 
 services:
   redis:
@@ -168,6 +169,22 @@ services:
     network_mode: "service:shop"
     depends_on:
       shop:
+        condition: service_started
+        restart: true
+
+  # ---------- CRM clients (9e microservice) : fiches clients, fidélité, rappels produits ----------
+  customer:
+    <<: *service
+    build: {context: ./services, dockerfile: customer/Dockerfile}
+    image: olivechain/customer:1.0
+    ports: ["8007:8000"]
+  customer-dapr:
+    <<: *daprd
+    command: ["./daprd", "--app-id", "customer", "--app-port", "8000", "--dapr-http-port", "3500",
+              "--resources-path", "/components", "--config", "/components/config.yaml", "--log-level", "warn"]
+    network_mode: "service:customer"
+    depends_on:
+      customer:
         condition: service_started
         restart: true
 

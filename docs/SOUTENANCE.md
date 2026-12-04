@@ -97,6 +97,16 @@ Un lot honnête est mis en vente, le script fait une pause : **ouvrir sa fiche p
 
 Montrer aussi les panneaux « Boutique » en bas du tableau de bord Grafana (commandes, chiffre d'affaires, produits retirés) et `kubectl -n olivechain get pods` (pods `shop` et `postgres`).
 
+## Démo 7 bis : le CRM clients (3 min) : « déploiement d'un CRM cloud native »
+
+Après le catalogue : `python scripts/demo.py crm` puis ouvrir **http://localhost:8080/crm** (Kubernetes et Compose) ou http://localhost:8007/crm (Compose).
+
+1. Trois clients fictifs passent 1, 2 et 4 commandes. Montrer le CRM : indicateurs (clients, chiffre d'affaires, panier moyen, taux de réachat), segments, villes, liste des clients. Cliquer sur « Yasmine Gharbi » : fiche, historique d'achats avec lien de traçabilité de chaque bouteille, points de fidélité, segment « Client fidèle ».
+2. `python scripts/demo.py rappel` : Sami achète 2 bouteilles d'un lot, puis l'embouteilleur triche sur le même pressage. Le CRM affiche l'encadré rouge **« Rappel produit : clients à prévenir »** avec le téléphone de Sami, et Notification envoie une alerte CRITICAL au service client.
+3. Dans la boutique, menu **Fidélité** : saisir `yasmine.gharbi@example.com` → points, segment et commandes.
+
+À dire : *« Le CRM est le 9e microservice, Customer. Il est abonné à OrderPlaced : chaque commande met à jour la fiche du client, son historique, ses points et son segment. Il est aussi abonné à FraudSuspected : il retrouve tout seul les clients qui ont acheté un lot frauduleux. Il ne lit jamais la base de la boutique : une base par microservice. Il est déployé exactement comme les autres : un Deployment, un Service, un HPA, un sidecar Dapr et un proxy Istio. »*
+
 ## Démo 8 : observabilité et sécurité (2 min)
 
 ```bash
@@ -132,3 +142,9 @@ kubectl run intrus --rm -it --restart=Never --image=curlimages/curl -n default -
 **Comment passer en production ?** Registry d'images (Docker Hub, GHCR), pipeline CI/CD (GitHub Actions : tests, build, push, `kubectl apply` ou Argo CD), secrets dans Vault ou Sealed Secrets, HTTPS sur la gateway avec cert-manager, Redis managé.
 
 **Pourquoi pas une blockchain ?** Le besoin est la traçabilité et la détection d'incohérences, pas la décentralisation entre acteurs qui ne se font pas confiance. Une base centrale avec un journal d'événements suffit ; une blockchain pourrait être une évolution.
+
+**En quoi votre projet est-il un CRM ?** Un CRM gère la relation client : fiche client, historique d'achats, segmentation, fidélité, interactions et suivi. Le microservice Customer fait tout cela, alimenté automatiquement par les commandes de la boutique. La traçabilité et la détection de fraude sont l'atout qui renforce la confiance du client, et permettent un vrai rappel produit ciblé.
+
+**Pourquoi un microservice CRM séparé de la boutique ?** La boutique vend, le CRM connaît et fidélise : ce sont deux domaines métier. Le CRM écoute plusieurs sources (commandes et fraudes), peut être mis à l'échelle et mis à jour seul. Son ajout a seulement demandé d'enrichir l'événement OrderPlaced (e-mail, téléphone, lot de chaque bouteille).
+
+**Comment le CRM reconnaît-il un client qui revient ?** Son identifiant est calculé à partir de son e-mail (empreinte SHA-1) : la même adresse donne toujours la même fiche. Une commande reçue deux fois n'est comptée qu'une fois (idempotence par numéro de commande).

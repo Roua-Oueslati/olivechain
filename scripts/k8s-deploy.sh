@@ -20,7 +20,7 @@ dapr status -k >/dev/null 2>&1 || dapr init -k --enable-mtls=false --wait
 
 echo "== 4. Images : construites localement puis chargées dans minikube =="
 docker compose build
-for s in harvest mill lab batch fraud trace notification shop; do
+for s in harvest mill lab batch fraud trace notification shop customer; do
   minikube image load "olivechain/$s:1.0"
 done
 docker pull postgres:16-alpine && minikube image load postgres:16-alpine   # base de la boutique
@@ -28,7 +28,7 @@ docker pull postgres:16-alpine && minikube image load postgres:16-alpine   # bas
 echo "== 5. Application =="
 kubectl apply -f k8s/base/          # namespace, ConfigMap, Secrets, Redis, PostgreSQL, HPA
 kubectl apply -f k8s/dapr/          # composants Dapr (pubsub, statestore, resiliency, config)
-kubectl apply -f k8s/services/      # 8 microservices (dont la boutique Shop)
+kubectl apply -f k8s/services/      # 9 microservices (dont la boutique Shop et le CRM Customer)
 kubectl apply -f k8s/istio/         # gateway, routes, retries, mTLS STRICT
 kubectl -n olivechain wait --for=condition=available deploy --all --timeout=300s
 kubectl -n olivechain get pods

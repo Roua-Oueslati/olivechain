@@ -4,7 +4,7 @@ scrape_configs:
   - job_name: olivechain-apps        # métriques métier + HTTP de FastAPI
     metrics_path: /metrics
     static_configs:
-      - targets: ['harvest:8000', 'mill:8000', 'lab:8000', 'batch:8000', 'fraud:8000', 'trace:8000', 'notification:8000', 'shop:8000']
+      - targets: ['harvest:8000', 'mill:8000', 'lab:8000', 'batch:8000', 'fraud:8000', 'trace:8000', 'notification:8000', 'shop:8000', 'customer:8000']
   - job_name: dapr-sidecars          # métriques des sidecars Dapr
     static_configs:
-      - targets: ['harvest:9090', 'mill:9090', 'lab:9090', 'batch:9090', 'fraud:9090', 'trace:9090', 'notification:9090', 'shop:9090']
+      - targets: ['harvest:9090', 'mill:9090', 'lab:9090', 'batch:9090', 'fraud:9090', 'trace:9090', 'notification:9090', 'shop:9090', 'customer:9090']

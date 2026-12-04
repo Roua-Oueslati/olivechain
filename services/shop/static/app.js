@@ -265,7 +265,9 @@ async function thanksPage(num) {
     <h1 class="page-title" style="margin:0">Merci ${esc(o.customer_name.split(" ")[0])} !</h1>
     <p>Votre commande <b>${esc(o.order_number)}</b> est confirmée. Elle sera livrée à ${esc(o.city)} sous 48 à 72 h.</p>
     <div class="order-box">${o.items.map((i) => `<div class="row"><div><b>${i.quantity} × ${esc(i.name)}</b><div class="note">Lot ${esc(i.batch_id)}</div></div><a class="btn btn-line" href="/scan/${esc(i.batch_id)}" target="_blank">Traçabilité</a></div>`).join("")}
-      <div class="row"><b>Total payé à la livraison</b><b>${fmt(o.total)}</b></div></div>
+      <div class="row"><b>Total payé à la livraison</b><b>${fmt(o.total)}</b></div>
+      <div class="row"><span>🎁 Points de fidélité gagnés</span><b>+${Math.floor(o.total)} points</b></div></div>
+    <p class="note">Retrouvez vos points et vos commandes dans <a href="#/fidelite">votre espace fidélité</a> (100 points = 5 DT de remise).</p>
     <a class="btn btn-olive" href="#/">Continuer mes achats</a></div>`;
 }
 
@@ -288,6 +290,30 @@ function verifyPage() {
   document.getElementById("verify").onsubmit = (e) => { e.preventDefault(); const v = e.target.lot.value.trim(); if (v) location.href = "/scan/" + encodeURIComponent(v); };
 }
 
+/* ---------------- Espace fidélité (données du CRM, service Customer) ---------------- */
+const SEGMENT = { PROSPECT: "Prospect", NOUVEAU: "Nouveau client", REGULIER: "Client régulier", FIDELE: "Client fidèle", VIP: "Client VIP" };
+function loyaltyPage() {
+  app.innerHTML = `<div class="wrap prose"><h1 class="page-title">Mon espace fidélité</h1>
+    <p>Chaque dinar dépensé vous rapporte 1 point. 100 points = 5 DT de remise sur votre prochaine commande.</p>
+    <div class="band" style="grid-template-columns:1fr"><form class="verify-form" id="loyalty"><input name="email" type="email" placeholder="Votre e-mail de commande" aria-label="E-mail"><button class="btn btn-gold">Voir mes points</button></form></div>
+    <div id="loyalty-out"></div><div style="height:60px"></div></div>`;
+  document.getElementById("loyalty").onsubmit = async (e) => {
+    e.preventDefault();
+    const out = document.getElementById("loyalty-out");
+    try {
+      const c = await api("/fidelite?email=" + encodeURIComponent(e.target.email.value.trim()));
+      out.innerHTML = `<div class="order-box" style="margin-top:24px">
+        <div class="row"><b>Bonjour ${esc(c.first_name)}</b><b>${esc(SEGMENT[c.segment] || c.segment)}</b></div>
+        <div class="row"><span>Points de fidélité</span><b>${c.loyalty_points} points (${fmt(Math.floor(c.loyalty_points / 100) * 5)} de remise)</b></div>
+        <div class="row"><span>Commandes</span><b>${c.orders_count} · ${fmt(c.total_spent)}</b></div>
+        ${c.favorite_variety ? `<div class="row"><span>Votre variété préférée</span><b>${esc(c.favorite_variety)}</b></div>` : ""}
+        ${c.recall ? `<div class="row" style="color:#b3261e"><b>⚠ Une bouteille que vous avez achetée a été rappelée : notre service client va vous contacter.</b></div>` : ""}
+        ${c.orders.map((o) => `<div class="row"><div><b>${esc(o.order_number)}</b><div class="note">${esc(o.date.slice(0, 10))}</div></div><span>${fmt(o.total)} · +${o.points} pts</span></div>`).join("")}
+      </div>`;
+    } catch (err) { out.innerHTML = `<div class="empty" style="margin-top:24px">${esc(err.message)}</div>`; }
+  };
+}
+
 /* ---------------- Routeur ---------------- */
 async function route() {
   const h = location.hash || "#/";
@@ -301,6 +327,7 @@ async function route() {
   if (page === "merci") return thanksPage(arg);
   if (page === "tracabilite") return tracePage();
   if (page === "verifier") return verifyPage();
+  if (page === "fidelite") return loyaltyPage();
   return home();
 }
 document.addEventListener("click", (e) => {

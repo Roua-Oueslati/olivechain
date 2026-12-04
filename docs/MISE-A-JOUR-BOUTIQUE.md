@@ -31,12 +31,13 @@ minikube start
 docker compose build
 minikube image load olivechain/shop:1.0
 minikube image load olivechain/notification:1.0
+minikube image load olivechain/batch:1.0
 docker pull postgres:16-alpine
 minikube image load postgres:16-alpine
 kubectl apply -f k8s/base/
 kubectl apply -f k8s/services/
 kubectl apply -f k8s/istio/
-kubectl -n olivechain rollout restart deploy/notification
+kubectl -n olivechain rollout restart deploy/notification deploy/batch
 kubectl -n olivechain get pods -w
 ```
 Attendre `postgres 2/2` et `shop 3/3` (Ctrl+C pour quitter), puis dans un autre terminal :

@@ -29,7 +29,10 @@ if (-not (Get-NetFirewallRule -DisplayName "OliveChain" -ErrorAction SilentlyCon
 
 # 3. Appliquer la nouvelle adresse
 if ($Kubernetes) {
-    kubectl -n olivechain patch configmap olivechain-config --type merge -p "{`"data`":{`"TRACE_PUBLIC_URL`":`"$url`"}}"
+    # Le patch passe par un fichier : PowerShell 5 enlève les guillemets du JSON passé en argument
+    $patch = Join-Path $env:TEMP "olivechain-patch.json"
+    Set-Content -Path $patch -Value ('{"data":{"TRACE_PUBLIC_URL":"' + $url + '"}}') -Encoding ascii
+    kubectl -n olivechain patch configmap olivechain-config --type merge --patch-file $patch
     kubectl -n olivechain rollout restart deploy/batch deploy/trace deploy/shop
     kubectl -n olivechain rollout status deploy/batch --timeout=180s
     Write-Host ""

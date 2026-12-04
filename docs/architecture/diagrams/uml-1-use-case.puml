@@ -1,0 +1,48 @@
+@startuml uml-1-use-case
+title UML - Diagramme de cas d'utilisation - OliveChain
+left to right direction
+skinparam packageStyle rectangle
+actor Agriculteur as F
+actor Moulin as M
+actor Laboratoire as L
+actor Embouteilleur as B
+actor Exportateur as E
+actor Consommateur as C
+actor "Autorité (ONH)" as A
+actor Administrateur as AD
+
+rectangle OliveChain {
+  usecase "Enregistrer une récolte" as UC1
+  usecase "Déclarer un pressage" as UC2
+  usecase "Vérifier l'existence\nde la récolte" as UC2b
+  usecase "Certifier la qualité" as UC3
+  usecase "Créer un lot\navec QR code" as UC4
+  usecase "Expédier un lot" as UC5
+  usecase "Scanner le QR code\n(consulter l'historique)" as UC6
+  usecase "Détecter une fraude" as UC7
+  usecase "Bloquer les lots suspects" as UC8
+  usecase "Recevoir une alerte" as UC9
+  usecase "Superviser et\nmettre à l'échelle" as UC10
+  usecase "Acheter de l'huile\nen ligne" as UC11
+  usecase "Vérifier une bouteille\nsur la boutique" as UC12
+  usecase "Retirer de la vente\nles produits suspects" as UC13
+}
+
+F --> UC1
+M --> UC2
+UC2 ..> UC2b : <<include>>
+L --> UC3
+B --> UC4
+E --> UC5
+C --> UC6
+C --> UC11
+C --> UC12
+UC12 ..> UC6 : <<include>>
+UC7 ..> UC13 : <<include>>
+UC7 <.. UC2 : <<extend>>
+UC7 <.. UC4 : <<extend>>
+UC7 ..> UC8 : <<include>>
+UC7 ..> UC9 : <<include>>
+A --> UC9
+AD --> UC10
+@enduml

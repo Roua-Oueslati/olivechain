@@ -1,0 +1,23 @@
+@startuml c4-1-context
+!include <C4/C4_Context>
+title C4 - Niveau 1 : Diagramme de contexte - OliveChain
+LAYOUT_WITH_LEGEND()
+
+Person(farmer, "Agriculteur", "Déclare ses récoltes d'olives")
+Person(miller, "Moulin", "Presse les olives, déclare le volume d'huile")
+Person(lab, "Laboratoire", "Analyse l'acidité, certifie la catégorie")
+Person(bottler, "Embouteilleur / Exportateur", "Crée les lots avec QR code, expédie")
+Person(consumer, "Consommateur / Client", "Achète sur la boutique en ligne, scanne le QR code")
+Person(authority, "Autorité de contrôle (ONH)", "Reçoit les alertes de fraude")
+Person_Ext(admin, "Administrateur", "Déploie et supervise la plateforme")
+
+System(olivechain, "OliveChain", "Traçabilité de l'huile d'olive tunisienne, de l'arbre à la bouteille, avec détection de fraude et boutique en ligne")
+
+Rel(farmer, olivechain, "Enregistre une récolte", "HTTPS/JSON")
+Rel(miller, olivechain, "Déclare un pressage", "HTTPS/JSON")
+Rel(lab, olivechain, "Publie une analyse", "HTTPS/JSON")
+Rel(bottler, olivechain, "Crée un lot, expédie", "HTTPS/JSON")
+Rel(consumer, olivechain, "Achète en ligne, scanne le QR code", "HTTPS")
+Rel(olivechain, authority, "Alerte : fraude suspectée")
+Rel(admin, olivechain, "kubectl, Grafana, Kiali")
+@enduml

@@ -73,6 +73,21 @@ spec:
         - destination: {host: shop.olivechain.svc.cluster.local, port: {number: 80}}
       timeout: 15s
       retries: {attempts: 3, perTryTimeout: 5s, retryOn: "connect-failure,refused-stream,unavailable,503"}
+    - name: crm-site
+      match:
+        - uri: {prefix: /crm}
+      route:
+        - destination: {host: customer.olivechain.svc.cluster.local, port: {number: 80}}
+      timeout: 10s
+      retries: {attempts: 3, perTryTimeout: 3s, retryOn: "connect-failure,refused-stream,unavailable,503"}
+    - name: api-customer
+      match:
+        - uri: {prefix: /api/customer/}
+      rewrite: {uri: /}
+      route:
+        - destination: {host: customer.olivechain.svc.cluster.local, port: {number: 80}}
+      timeout: 10s
+      retries: {attempts: 3, perTryTimeout: 3s, retryOn: "connect-failure,refused-stream,unavailable,503"}
     - name: trace-canary
       route:
         - destination: {host: trace.olivechain.svc.cluster.local, subset: v1, port: {number: 80}}

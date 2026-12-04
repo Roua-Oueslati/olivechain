@@ -1,0 +1,51 @@
+@startuml uml-2-sequence-normal
+title UML - Séquence : parcours normal d'une bouteille (Pub/Sub + Service Invocation)
+autonumber
+actor Agriculteur
+actor Moulin
+actor Labo
+actor Embouteilleur
+participant Harvest
+participant Mill
+participant Lab
+participant Batch
+queue "Redis Streams\n(Dapr Pub/Sub)" as Bus
+participant Fraud
+participant Notification
+actor Consommateur
+participant Trace
+
+Agriculteur -> Harvest : POST /harvests (500 kg, Sfax)
+Harvest -> Bus : publish harvest / HarvestRecorded
+Harvest --> Agriculteur : 201 harvest_id
+Bus -> Fraud : HarvestRecorded (mémorise 500 kg)
+Bus -> Notification : HarvestRecorded
+
+Moulin -> Mill : POST /pressings (100 L)
+Mill -> Harvest : invoke GET /harvests/{id}
+Harvest --> Mill : récolte
+Mill -> Bus : publish oil / OilPressed
+Bus -> Fraud : OilPressed
+Fraud -> Fraud : 100 L / 500 kg = 0.20 L/kg <= 0.25 : OK
+
+Labo -> Lab : POST /analyses (acidité 0.3 %)
+Lab -> Mill : invoke GET /pressings/{id}
+Lab -> Bus : publish quality / QualityCertified (EXTRA_VIERGE)
+
+Embouteilleur -> Batch : POST /batches (100 x 1 L)
+Batch -> Mill : invoke GET /pressings/{id}
+Batch -> Lab : invoke GET /analyses/{id}
+Batch -> Bus : publish batch / BatchBottled
+Batch --> Embouteilleur : 201 batch_id + QR code
+Bus -> Fraud : BatchBottled (100 L <= 100 L : OK)
+
+Consommateur -> Trace : GET /scan/{batch_id}
+par appels parallèles
+  Trace -> Batch : invoke
+  Trace -> Mill : invoke
+  Trace -> Lab : invoke
+  Trace -> Fraud : invoke GET /alerts
+end
+Trace -> Harvest : invoke
+Trace --> Consommateur : "Huile authentique" + chronologie
+@enduml

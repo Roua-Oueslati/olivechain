@@ -8,12 +8,14 @@ Script de démonstration OliveChain (Python standard, aucune dépendance).
   python scripts/demo.py load 60      # saison de récolte : charge pendant 60 s (démo HPA)
   python scripts/demo.py panne fraud  # démo résilience : arrête le service Fraud ET son sidecar Dapr
   python scripts/demo.py reprise fraud  # le redémarre : les événements en attente dans Redis sont traités
-  python scripts/demo.py catalogue    # remplit la boutique : 4 huiles de 4 régions (Chemlali, Chetoui, ...)
+  python scripts/demo.py catalogue    # remplit la boutique : 12 huiles de 12 régions (Chemlali, Chetoui, ...)
   python scripts/demo.py acheter      # un client commande en ligne : le stock baisse dans PostgreSQL
   python scripts/demo.py retrait      # un lot EN VENTE devient frauduleux : la boutique le retire toute seule
+  python scripts/demo.py crm          # CRM : plusieurs clients commandent, fiches, fidélité et segments
+  python scripts/demo.py rappel       # CRM : un client a acheté un lot ensuite bloqué -> « client à contacter »
 
 Cible :
-  - Docker Compose (défaut) : chaque service sur son port (8001..8006, trace 8080, boutique 8090)
+  - Docker Compose (défaut) : chaque service sur son port (8001..8006, trace 8080, boutique 8090, CRM 8007)
   - Kubernetes + Istio      : GATEWAY=http://<ip-ingress> python scripts/demo.py normal
 """
 import json
@@ -27,7 +29,7 @@ import urllib.request
 
 GATEWAY = os.getenv("GATEWAY")  # ex. http://localhost:8080 en Kubernetes (Istio Ingress)
 PORTS = {"harvest": 8001, "mill": 8002, "lab": 8003, "batch": 8004, "fraud": 8005, "notification": 8006, "trace": 8080,
-         "shop": 8090}
+         "shop": 8090, "customer": 8007}
 
 
 def url(service: str, path: str) -> str:
@@ -203,6 +205,22 @@ CATALOGUE = [
          olive_kg=300, oil=60, bottles=120, volume=0.5, mill="Huilerie du Sud", acidity=0.4),
     dict(farmer="Salma Jaziri", region="Kairouan", orchard="Ferme Oueslatia", variety="Oueslati",
          olive_kg=500, oil=100, bottles=30, volume=3.0, mill="Moulin El Ala", acidity=0.25),
+    dict(farmer="Karim Mejri", region="Sousse", orchard="Oliveraie de Msaken", variety="Chemlali",
+         olive_kg=350, oil=70, bottles=60, volume=0.5, mill="Huilerie du Sahel", acidity=0.5),
+    dict(farmer="Amel Bouzid", region="Nabeul", orchard="Verger du Cap Bon", variety="Chetoui",
+         olive_kg=450, oil=90, bottles=18, volume=5.0, mill="Moulin de Grombalia", acidity=0.35),
+    dict(farmer="Nizar Haddad", region="Zaghouan", orchard="Domaine Jebel Zaghouan", variety="Chetoui",
+         olive_kg=250, oil=50, bottles=40, volume=1.0, mill="Moulin de Zaghouan", acidity=1.2),
+    dict(farmer="Leila Ferchichi", region="Médenine", orchard="Oliveraie de Zarzis", variety="Zarrazi",
+         olive_kg=400, oil=80, bottles=70, volume=1.0, mill="Huilerie de Zarzis", acidity=0.6),
+    dict(farmer="Youssef Karray", region="Mahdia", orchard="Ferme Chebba", variety="Chemlali",
+         olive_kg=300, oil=60, bottles=50, volume=0.75, mill="Moulin de Mahdia", acidity=0.45),
+    dict(farmer="Rim Ayari", region="Siliana", orchard="Verger de Makthar", variety="Oueslati",
+         olive_kg=200, oil=40, bottles=50, volume=0.25, mill="Moulin de Makthar", acidity=0.2),
+    dict(farmer="Sami Laabidi", region="Sidi Bouzid", orchard="Oliveraie de Regueb", variety="Chemlali",
+         olive_kg=550, oil=110, bottles=35, volume=3.0, mill="Huilerie Sidi Bouzid", acidity=1.5),
+    dict(farmer="Ines Chaabane", region="Monastir", orchard="Domaine de Ksibet", variety="Chemlali",
+         olive_kg=320, oil=64, bottles=90, volume=0.5, mill="Moulin de Monastir", acidity=0.3),
 ]
 
 
@@ -281,6 +299,81 @@ def retrait():
     print("\n⛔ Regardez la boutique : la bouteille est grisée, « Retiré de la vente », impossible de l'acheter.")
 
 
+# ---------------- CRM (service Customer) ----------------
+def crm_home() -> str:
+    return f"{GATEWAY.rstrip('/')}/crm" if GATEWAY else "http://localhost:8007/crm"
+
+
+CLIENTS = [  # clients fictifs pour la démonstration
+    {"customer_name": "Leila Trabelsi", "email": "leila.trabelsi@example.com", "phone": "+216 22 111 222",
+     "address": "5 avenue Habib Bourguiba", "city": "Sousse", "orders": [1]},
+    {"customer_name": "Karim Jaziri", "email": "karim.jaziri@example.com", "phone": "+216 98 333 444",
+     "address": "18 route de Gabès", "city": "Sfax", "orders": [2, 3]},
+    {"customer_name": "Yasmine Gharbi", "email": "yasmine.gharbi@example.com", "phone": "+216 55 555 666",
+     "address": "3 rue de Marseille", "city": "Tunis", "orders": [6, 8, 5, 4]},
+]
+
+
+def order_for(client: dict, product: dict, qty: int):
+    body = {k: v for k, v in client.items() if k != "orders"}
+    return call("shop", "/orders", {**body, "items": [{"sku": product["sku"], "quantity": qty}]}, quiet=True)
+
+
+def show_crm():
+    st = call("customer", "/stats", quiet=True) or {}
+    print(f"  👥 {st.get('customers', 0)} clients · {st.get('orders', 0)} commandes · {st.get('revenue', 0):.2f} DT · "
+          f"panier moyen {st.get('average_basket', 0):.2f} DT · réachat {st.get('repeat_rate', 0)} %")
+    for c in call("customer", "/customers", quiet=True) or []:
+        flag = "  ⚠ À CONTACTER" if c.get("to_contact") else ""
+        print(f"  {c['name']:<18} {c['city']:<8} {c['segment']:<9} {c['orders_count']} cmd  {c['total_spent']:>8.2f} DT  "
+              f"{c['loyalty_points']:>5} pts  {c.get('favorite_variety') or ''}{flag}")
+
+
+def crm():
+    dispo = [p for p in products() if p["status"] == "EN_VENTE" and p["stock"] > 10]
+    if not dispo:
+        print("Aucun produit en vente : lancez d'abord « python scripts/demo.py catalogue ».")
+        sys.exit(1)
+    os.environ.setdefault("PAUSE", "0.8")
+    for client in CLIENTS:
+        step(f"{client['customer_name']} ({client['city']}) passe {len(client['orders'])} commande(s) sur la boutique")
+        for n, qty in enumerate(client["orders"]):
+            o = order_for(client, dispo[n % len(dispo)], qty)
+            if o and "order_number" in o:
+                print(f"  🛒 {o['order_number']} : {qty} × {dispo[n % len(dispo)]['name']} = {o['total']:.2f} DT")
+    step("OrderPlaced (Dapr Pub/Sub) -> le CRM met à jour les fiches clients, les points et les segments")
+    time.sleep(3)
+    show_crm()
+    print(f"\n👥 Ouvrez le CRM : {crm_home()}")
+
+
+def rappel():
+    os.environ.setdefault("PAUSE", "0.8")
+    print("\033[1;36mScénario : un client achète une bouteille... puis le lot est bloqué pour fraude.\033[0m")
+    _, p, b1 = chain(500, 100, 100, "Huilerie Zitouna Sfax")
+    need(b1, "batch_id")
+    prod = wait_product(b1["batch_id"])
+    if not prod:
+        print("Le produit n'est pas apparu dans la boutique.")
+        sys.exit(1)
+    client = {"customer_name": "Sami Haddad", "email": "sami.haddad@example.com", "phone": "+216 27 777 888",
+              "address": "9 rue Ibn Khaldoun", "city": "Bizerte"}
+    step("Sami Haddad (Bizerte) achète 2 bouteilles de ce lot")
+    o = need(order_for(client, prod, 2), "order_number")
+    print(f"  🛒 {o['order_number']} : 2 × {prod['name']}")
+    step("L'embouteilleur triche sur le même pressage : 150 bouteilles avec 100 L pressés")
+    call("batch", "/batches", {"pressing_id": p["pressing_id"], "bottler": "Carthage Oil", "bottles": 150})
+    step("FraudSuspected -> la boutique retire le produit ET le CRM retrouve les clients qui l'ont acheté")
+    for _ in range(15):
+        time.sleep(1)
+        r = [x for x in call("customer", "/recalls", quiet=True) or [] if x["pressing_id"] == p["pressing_id"]]
+        if r:
+            for x in r:
+                print(f"  ⚠ À contacter : {x['name']} ({x['phone']}), {x['bottles']} bouteille(s) : {x['reason']}")
+            break
+    print(f"\n👥 Ouvrez le CRM : {crm_home()} (encadré rouge « Rappel produit »)")
+
+
 if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else "normal"
     mode = f"Kubernetes via la gateway {GATEWAY}" if GATEWAY else "Docker Compose (localhost)"
@@ -289,4 +382,4 @@ if __name__ == "__main__":
      "load": lambda: load(int(sys.argv[2]) if len(sys.argv) > 2 else 60),
      "panne": lambda: panne(sys.argv[2] if len(sys.argv) > 2 else "fraud"),
      "reprise": lambda: reprise(sys.argv[2] if len(sys.argv) > 2 else "fraud"),
-     "catalogue": catalogue, "acheter": acheter, "retrait": retrait}[cmd]()
+     "catalogue": catalogue, "acheter": acheter, "retrait": retrait, "crm": crm, "rappel": rappel}[cmd]()

@@ -8,7 +8,7 @@ function Step($msg) { Write-Host "`n== $msg ==" -ForegroundColor Green }
 
 Step "1. Cluster minikube"
 minikube status *> $null
-if ($LASTEXITCODE -ne 0) { minikube start --driver=docker --kubernetes-version=v1.31.0 --cpus 4 --memory 6144 }
+if ($LASTEXITCODE -ne 0) { minikube start --driver=docker --kubernetes-version=v1.31.0 --cpus 6 --memory 10240 }
 minikube addons enable metrics-server
 
 Step "2. Istio (profil demo) + addons Prometheus, Grafana, Kiali, Jaeger"

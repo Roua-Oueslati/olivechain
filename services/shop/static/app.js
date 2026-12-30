@@ -199,7 +199,18 @@ async function productPage(sku) {
 
 async function cartPage() {
   await loadProducts();
-  const items = cart.load().map((i) => ({ ...i, p: products.find((x) => x.sku === i.sku) })).filter((i) => i.p);
+  // Un article peut ne plus être dans la liste du catalogue (lot exporté, boutique remise à zéro...) :
+  // on le recherche directement, et on retire du panier ce qui n'existe plus, pour que le compteur reste juste.
+  const saved = cart.load(), items = [];
+  for (const i of saved) {
+    let p = products.find((x) => x.sku === i.sku);
+    if (!p) { try { p = await api("/products/" + encodeURIComponent(i.sku)); } catch { p = null; } }
+    if (p) items.push({ ...i, p });
+  }
+  if (items.length !== saved.length) {
+    cart.save(items.map(({ p, ...i }) => i));
+    if (saved.length) toast("Certains articles n'existent plus et ont été retirés du panier");
+  }
   if (!items.length) {
     app.innerHTML = `<div class="wrap"><h1 class="page-title">Votre panier</h1><div class="empty">Votre panier est vide.<br><br><a class="btn btn-olive" href="#/">Découvrir nos huiles</a></div><div style="height:60px"></div></div>`; return;
   }
@@ -343,5 +354,17 @@ document.addEventListener("click", (e) => {
 window.addEventListener("hashchange", route);
 // Le catalogue se met à jour tout seul : un lot frauduleux disparaît de la vente en direct
 setInterval(async () => { if (document.getElementById("grid")) { await loadProducts(); renderGrid(); } }, 8000);
+// La fiche produit et le panier aussi : si un produit est retiré (fraude), la page se met à jour toute seule
+let liveSig = "";
+setInterval(async () => {
+  const [, page, arg] = (location.hash || "#/").split("/");
+  let skus = [];
+  if (page === "produit" && arg) skus = [arg];
+  else if (page === "panier") skus = cart.load().map((i) => i.sku);
+  else { liveSig = ""; return; }
+  const sig = page + ":" + (await Promise.all(skus.map((k) => api("/products/" + encodeURIComponent(k)).then((p) => p.status + p.stock, () => "x")))).join(",");
+  if (liveSig && sig !== liveSig) { if (page === "produit") productPage(arg); else cartPage(); }
+  liveSig = sig;
+}, 3000);
 cart.badge();
 route();

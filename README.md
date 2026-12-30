@@ -1,6 +1,16 @@
 # 🫒 OliveChain
 
 **Déploiement d'un CRM cloud native basé sur une architecture microservices.**
+
+![FastAPI](https://img.shields.io/badge/FastAPI-9%20microservices-009688?logo=fastapi&logoColor=white)
+![Dapr](https://img.shields.io/badge/Dapr-Pub%2FSub%20%7C%20State%20%7C%20Resiliency-0D2192?logo=dapr&logoColor=white)
+![Kubernetes](https://img.shields.io/badge/Kubernetes-HPA%20%7C%20probes%20%7C%20PVC-326CE5?logo=kubernetes&logoColor=white)
+![Istio](https://img.shields.io/badge/Istio-mTLS%20%7C%20canary-466BB0?logo=istio&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-boutique%20%26%20CRM-4169E1?logo=postgresql&logoColor=white)
+![Redis](https://img.shields.io/badge/Redis-State%20Store%20%7C%20Streams-DC382D?logo=redis&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker%20Compose-2496ED?logo=docker&logoColor=white)
+![Observabilité](https://img.shields.io/badge/Prometheus%20%7C%20Grafana%20%7C%20Kiali%20%7C%20Zipkin-observabilit%C3%A9-orange)
+
 Le CRM (gestion de la relation client) de la filière oléicole tunisienne : fiches clients, historique d'achats, fidélité, segmentation, rappels produits, boutique en ligne, et traçabilité de chaque bouteille de l'arbre à la table.
 Projet du module *Services et administration des réseaux* : déployer et administrer une application cloud native à base de microservices.
 
@@ -17,6 +27,18 @@ Une **vraie boutique en ligne** (8e microservice, base PostgreSQL) vend les bout
 | Fiche produit avec QR code | Page consommateur (lot authentique) | Page consommateur (lot bloqué) |
 |---|---|---|
 | ![](docs/screenshots/boutique-produit.png) | ![](docs/screenshots/scan-authentique.png) | ![](docs/screenshots/scan-fraude.png) |
+
+---
+
+## Sommaire
+
+- [Ce que le projet couvre](#1-ce-que-le-projet-couvre)
+- [Les microservices](#2-les-microservices)
+- [Lancer en local avec Docker Compose](#3-lancer-en-local-avec-docker-compose)
+- [Déployer sur Kubernetes (minikube + Istio + Dapr)](#4-déployer-sur-kubernetes-minikube--istio--dapr)
+- [Arborescence](#5-arborescence)
+- [Documentation et diagrammes](#documentation-et-diagrammes)
+- [Sécurité et bonnes pratiques](#sécurité-et-bonnes-pratiques)
 
 ---
 
@@ -71,8 +93,8 @@ docker compose up -d --build        # 1re fois : 3 à 5 minutes
 python scripts/demo.py normal       # parcours complet d'une bouteille
 python scripts/demo.py fraud        # moulin fraudeur : 500 kg -> 300 L
 python scripts/demo.py overbottle   # embouteilleur qui ajoute de l'huile
-python scripts/demo.py panne fraud    # résilience : arrêter Fraud, puis lancer "fraud"...
-python scripts/demo.py reprise fraud  # ...et redémarrer Fraud : les événements en attente sont traités
+python scripts/demo.py panne fraud    # résilience : arrêter Fraud, puis lancer "fraud"…
+python scripts/demo.py reprise fraud  # …et redémarrer Fraud : les événements en attente sont traités
 python scripts/demo.py catalogue    # remplit la boutique : Chemlali (Sfax), Chetoui (Béja), Zarrazi (Gabès), Oueslati (Kairouan)
 python scripts/demo.py acheter      # une commande en ligne : le stock baisse dans PostgreSQL
 python scripts/demo.py retrait      # un produit en vente devient frauduleux : la boutique le retire toute seule
@@ -140,8 +162,31 @@ olivechain/
 │   ├── istio/           Gateway, VirtualService, DestinationRules, mTLS
 │   └── demo/            trace v2 et étapes du canary (10 %, 50 %, 100 %)
 ├── monitoring/          Prometheus et Grafana (tableau de bord provisionné)
-├── scripts/             demo.py, k8s-deploy.sh, k8s-delete.sh
-└── docs/                ARCHITECTURE.md, SOUTENANCE.md, diagrammes (.puml + PNG/SVG)
+├── scripts/             demo.py, k8s-deploy.sh, k8s-delete.sh, scan-telephone.ps1…
+├── docs/                ARCHITECTURE.md, SOUTENANCE.md, diagrammes (.puml + PNG/SVG), captures
+└── hpa.json             définition HPA de démonstration
 ```
 
-Les diagrammes sont écrits en PlantUML (`docs/diagrams/*.puml`) et rendus dans `docs/img/`. Pour les modifier : extension PlantUML de VS Code, ou https://www.plantuml.com/plantuml.
+Les diagrammes sont écrits en PlantUML (`docs/architecture/diagrams/*.puml`) et rendus dans `docs/architecture/img/` et `docs/img/`. Pour les modifier : extension PlantUML de VS Code, ou https://www.plantuml.com/plantuml.
+
+## Documentation et diagrammes
+
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — architecture détaillée (composants, flux, événements).
+- [docs/SOUTENANCE.md](docs/SOUTENANCE.md) — déroulé de la soutenance.
+- [docs/JOUR-J-SOUTENANCE.md](docs/JOUR-J-SOUTENANCE.md) — commandes pas à pas du jour J.
+- [docs/GUIDE-KUBERNETES-WINDOWS.md](docs/GUIDE-KUBERNETES-WINDOWS.md) — guide Kubernetes sous Windows.
+- [docs/MISE-A-JOUR-BOUTIQUE.md](docs/MISE-A-JOUR-BOUTIQUE.md) — boutique et QR codes sur téléphone.
+- [docs/CHANGEMENTS-V3-CRM.md](docs/CHANGEMENTS-V3-CRM.md) — ajout du CRM (v3).
+- Diagrammes C4 / UML dans `docs/architecture/img/`, `docs/img/` et schémas simplifiés dans `docs/diagrammes-simples/`.
+
+## Sécurité et bonnes pratiques
+
+- **Aucun secret dans le dépôt** : `.env` est ignoré par Git ; le fichier `.env.example` ne contient que des valeurs de démonstration (`TRACE_PUBLIC_URL`). Les secrets Kubernetes sont créés au déploiement (`k8s/base/02-secret.yaml`).
+- **mTLS STRICT** entre services via Istio ; Dapr Sentry est désactivé sur Kubernetes (`--enable-mtls=false`).
+- **Conteneurs non-root**, sondes de santé (`liveness` / `readiness`), limites de ressources, HPA.
+- **Résilience** : retries, timeouts et disjoncteurs Dapr/Istio (`resiliency.yaml`), reprise des événements Redis Streams.
+- **Observabilité** : métriques Prometheus/Grafana, traces Zipkin, topologie Kiali.
+
+---
+
+Projet cloud native réalisé par **Roua Oueslati** — module *Services et administration des réseaux*.

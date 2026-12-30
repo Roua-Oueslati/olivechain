@@ -107,6 +107,7 @@ def ship(batch_id: str):
 
 def normal():
     _, _, b = chain(500, 100, 100, "Huilerie Zitouna Sfax")
+    need(b, "batch_id")
     time.sleep(1)
     ship(b["batch_id"])
     print(f"\n✅ Scannez le QR code : {url('trace', '/scan/' + b['batch_id'])}")
@@ -229,7 +230,8 @@ def shop_home() -> str:
 
 
 def products():
-    return call("shop", "/products", quiet=True) or []
+    r = call("shop", "/products", quiet=True)
+    return r if isinstance(r, list) else []   # erreur (ex. 503 : Pods pas encore prêts) -> aucun produit
 
 
 def wait_product(batch_id: str, timeout: int = 20):
@@ -256,18 +258,27 @@ def catalogue():
 
 
 def acheter():
-    dispo = [p for p in products() if p["status"] == "EN_VENTE" and p["stock"] > 0]
-    if not dispo:
-        print("Aucun produit en vente : lancez d'abord « python scripts/demo.py catalogue ».")
-        sys.exit(1)
-    choix = dispo[:2]
-    step("Stock avant la commande (lu dans PostgreSQL)")
-    for p in choix:
-        print(f"  {p['sku']:<14} {p['name']:<40} stock {p['stock']}")
-    step("Le client « Asma Ben Salah » commande en ligne (paiement à la livraison)")
-    o = call("shop", "/orders", {"customer_name": "Asma Ben Salah", "email": "client@example.com",
-                                 "phone": "+216 20 000 000", "address": "12 rue de l'Olivier", "city": "Tunis",
-                                 "items": [{"sku": p["sku"], "quantity": i + 2} for i, p in enumerate(choix)]})
+    client = {"customer_name": "Asma Ben Salah", "email": "client@example.com",
+              "phone": "+216 20 000 000", "address": "12 rue de l'Olivier", "city": "Tunis"}
+    o, choix = None, []
+    for essai in range(6):
+        dispo = [p for p in products() if p["status"] == "EN_VENTE" and p["stock"] > 0]
+        if not dispo:
+            print("Aucun produit en vente : tapez R dans le menu (remise à zéro) ou lancez « python scripts/demo.py catalogue ».")
+            sys.exit(1)
+        choix = dispo[:2]
+        if essai == 0:
+            step("Stock avant la commande (lu dans PostgreSQL)")
+        for p in choix:
+            print(f"  {p['sku']:<14} {p['name']:<40} stock {p['stock']}")
+        step("Le client « Asma Ben Salah » commande en ligne (paiement à la livraison)")
+        o = call("shop", "/orders", {**client, "items": [{"sku": p["sku"], "quantity": i + 2} for i, p in enumerate(choix)]})
+        if isinstance(o, dict) and o.get("http_error") == 409:
+            # un produit venait d'un pressage frauduleux : la boutique vient de le retirer, on en choisit un autre
+            print("  ↪ Produit retiré par le contrôle qualité (fraude d'une démo précédente) : on choisit d'autres bouteilles.")
+            time.sleep(1)
+            continue
+        break
     need(o, "order_number")
     step("Stock après la commande (transaction SQL SELECT ... FOR UPDATE)")
     for p in choix:
@@ -321,9 +332,11 @@ def order_for(client: dict, product: dict, qty: int):
 
 def show_crm():
     st = call("customer", "/stats", quiet=True) or {}
+    st = st if "customers" in st else {}
     print(f"  👥 {st.get('customers', 0)} clients · {st.get('orders', 0)} commandes · {st.get('revenue', 0):.2f} DT · "
           f"panier moyen {st.get('average_basket', 0):.2f} DT · réachat {st.get('repeat_rate', 0)} %")
-    for c in call("customer", "/customers", quiet=True) or []:
+    cs = call("customer", "/customers", quiet=True)
+    for c in cs if isinstance(cs, list) else []:
         flag = "  ⚠ À CONTACTER" if c.get("to_contact") else ""
         print(f"  {c['name']:<18} {c['city']:<8} {c['segment']:<9} {c['orders_count']} cmd  {c['total_spent']:>8.2f} DT  "
               f"{c['loyalty_points']:>5} pts  {c.get('favorite_variety') or ''}{flag}")
@@ -366,7 +379,8 @@ def rappel():
     step("FraudSuspected -> la boutique retire le produit ET le CRM retrouve les clients qui l'ont acheté")
     for _ in range(15):
         time.sleep(1)
-        r = [x for x in call("customer", "/recalls", quiet=True) or [] if x["pressing_id"] == p["pressing_id"]]
+        rc = call("customer", "/recalls", quiet=True)
+        r = [x for x in (rc if isinstance(rc, list) else []) if x["pressing_id"] == p["pressing_id"]]
         if r:
             for x in r:
                 print(f"  ⚠ À contacter : {x['name']} ({x['phone']}), {x['bottles']} bouteille(s) : {x['reason']}")
